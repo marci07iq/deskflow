@@ -70,11 +70,11 @@ public:
 
   //! Update configuration
   /*!
-  This is called when the configuration has changed.  \c activeSides
-  is a bitmask of DirectionMask indicating which sides of the
-  primary computer are linked to clients.
+  This is called when the configuration, the connected clients or the
+  arrangement of monitors has changed.  \c activeEdges are the parts of
+  the primary computer's edges that lead to clients.
   */
-  void reconfigure(uint32_t activeSides);
+  void reconfigure(const MonitorEdgeList &activeEdges);
 
   //! Warp cursor
   /*!
@@ -272,6 +272,7 @@ public:
   void *getEventTarget() const override;
   bool getClipboard(ClipboardID id, IClipboard *) const override;
   void getShape(int32_t &x, int32_t &y, int32_t &width, int32_t &height) const override;
+  deskflow::MonitorList getMonitors() const override;
   void getCursorPos(int32_t &x, int32_t &y) const override;
 
   IPlatformComputer *getPlatformComputer()

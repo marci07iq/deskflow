@@ -41,6 +41,16 @@ elseif(UNIX)
       SOURCE EiKeyStateTests.cpp
       WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
     )
+
+    if(LIBPORTAL_FOUND)
+      create_test(
+        NAME PointerBarriersTests
+        DEPENDS platform
+        LIBS base arch
+        SOURCE PointerBarriersTests.cpp
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+      )
+    endif()
   endif()
 
   if (BUILD_X11_SUPPORT)

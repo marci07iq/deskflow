@@ -26,13 +26,10 @@ using enum ComputerConfig::SwitchCorner;
 ServerConfigDialog::ServerConfigDialog(QWidget *parent, ServerConfig &config)
     : QDialog(parent, Qt::WindowTitleHint | Qt::WindowSystemMenuHint),
       ui{std::make_unique<Ui::ServerConfigDialog>()},
-      m_columns{Settings::value(Settings::Server::GridWidth).toInt()},
-      m_rows{Settings::value(Settings::Server::GridHeight).toInt()},
       m_originalServerConfig(config),
       m_originalServerConfigIsExternal(config.useExternalConfig()),
       m_originalServerConfigUsesExternalFile(config.configFile()),
       m_serverConfig(config),
-      m_computerSetupModel(m_serverConfig.computers(), m_columns, m_rows),
       m_buttonBox{new SettingsDialogButtonBox(this)}
 {
   ui->setupUi(this);
@@ -41,9 +38,6 @@ ServerConfigDialog::ServerConfigDialog(QWidget *parent, ServerConfig &config)
 
   loadFromConfig();
 
-  ui->lblRemoveComputer->setPixmap(QIcon::fromTheme("user-trash").pixmap(QSize(64, 64)));
-  ui->lblNewComputer->setEnabled(!model().isFull());
-  ui->lblNewComputer->setPixmap(QIcon::fromTheme("video-display").pixmap(QSize(64, 64)));
   ui->btnBrowseConfigFile->setIcon(QIcon::fromTheme(QIcon::ThemeIcon::DocumentOpen));
 
   if (!deskflow::platform::isWindows())
@@ -94,7 +88,7 @@ void ServerConfigDialog::save()
   Settings::setValue(Settings::Server::ExternalConfigFile, ui->lineConfigFile->text());
 
   QStringList computerNames;
-  const auto computerList = m_computerSetupModel.m_computers;
+  const auto computerList = m_serverConfig.computers();
   for (const auto &computer : computerList) {
     const auto &computerName = computer.name();
     if (computerName.isEmpty())
@@ -352,10 +346,20 @@ void ServerConfigDialog::addClient()
   addComputer("", false);
 }
 
-void ServerConfigDialog::onComputerRemoved()
+void ServerConfigDialog::updateComputerButtons() const
 {
-  ui->lblNewComputer->setEnabled(true);
-  setButtonBoxEnabledButtons();
+  ui->btnEditComputer->setEnabled(ui->computerLayoutView->hasSelection());
+  ui->btnRemoveComputer->setEnabled(ui->computerLayoutView->canRemoveSelected());
+}
+
+void ServerConfigDialog::onSettingChanged(const QString &key)
+{
+  // a computer has reported its monitors while the dialog is open
+  if (key.startsWith(QStringLiteral("computer_")) && key.endsWith(QStringLiteral("/monitors"))) {
+    serverConfig().computers().separate();
+    ui->computerLayoutView->refresh();
+    setButtonBoxEnabledButtons();
+  }
 }
 
 void ServerConfigDialog::toggleExternalConfig(bool checked)
@@ -410,20 +414,9 @@ void ServerConfigDialog::loadFromConfig()
   for (const Hotkey &hotkey : std::as_const(serverConfig().hotkeys()))
     ui->listHotkeys->addItem(hotkey.text());
 
-  ui->computerSetupView->setModel(&m_computerSetupModel);
+  serverConfig().ensureServer();
+  ui->computerLayoutView->setComputers(&serverConfig().computers());
 
-  auto &computers = serverConfig().computers();
-  auto server = std::ranges::find_if(computers, [this](const Computer &computer) {
-    return (computer.name() == serverConfig().getServerName());
-  });
-
-  if (server == computers.end()) {
-    Computer serverComputer(serverConfig().getServerName());
-    serverComputer.markAsServer();
-    model().computer(m_columns / 2, m_rows / 2) = serverComputer;
-  } else {
-    server->markAsServer();
-  }
   updateControls();
 }
 
@@ -433,10 +426,6 @@ void ServerConfigDialog::resetFromSettings()
   m_serverConfig.setConfigFile(m_originalServerConfigUsesExternalFile);
   m_serverConfig.setUseExternalConfig(m_originalServerConfigIsExternal);
   loadFromConfig();
-  if (ui->tabWidget->currentWidget() == ui->tabComputers) {
-    ui->computerSetupView->reset();
-    ui->computerSetupView->update();
-  }
 }
 
 void ServerConfigDialog::refreshControls()
@@ -470,7 +459,16 @@ void ServerConfigDialog::initConnections() const
   connect(m_buttonBox, &SettingsDialogButtonBox::reset, this, &ServerConfigDialog::resetFromSettings);
   connect(m_buttonBox, &SettingsDialogButtonBox::restoreDefault, this, &ServerConfigDialog::restoreFromDefaults);
   connect(ui->tabWidget, &QTabWidget::currentChanged, this, &ServerConfigDialog::setButtonBoxEnabledButtons);
-  connect(ui->lblRemoveComputer, &RemoveComputerWidget::computerRemoved, this, &ServerConfigDialog::onComputerRemoved);
+  connect(ui->btnAddComputer, &QPushButton::clicked, this, qOverload<>(&ServerConfigDialog::addClient));
+  connect(ui->btnEditComputer, &QPushButton::clicked, ui->computerLayoutView, &ComputerLayoutView::editSelected);
+  connect(ui->btnRemoveComputer, &QPushButton::clicked, ui->computerLayoutView, &ComputerLayoutView::removeSelected);
+  connect(
+      ui->computerLayoutView, &ComputerLayoutView::selectionChanged, this, &ServerConfigDialog::updateComputerButtons
+  );
+  connect(
+      ui->computerLayoutView, &ComputerLayoutView::computersChanged, this,
+      &ServerConfigDialog::setButtonBoxEnabledButtons
+  );
   connect(ui->btnNewHotkey, &QPushButton::clicked, this, &ServerConfigDialog::addHotkey);
   connect(ui->btnEditHotkey, &QPushButton::clicked, this, &ServerConfigDialog::editHotkey);
   connect(ui->btnRemoveHotkey, &QPushButton::clicked, this, &ServerConfigDialog::removeHotkey);
@@ -514,10 +512,7 @@ void ServerConfigDialog::initConnections() const
       ui->cbDefaultLockToComputerState, &QCheckBox::toggled, this, &ServerConfigDialog::toggleDefaultLockToComputerState
   );
   connect(ui->cbDisableLockToComputer, &QCheckBox::toggled, this, &ServerConfigDialog::toggleLockToComputer);
-  connect(
-      &m_computerSetupModel, &ComputerSetupModel::computersChanged, this,
-      &ServerConfigDialog::setButtonBoxEnabledButtons
-  );
+  connect(Settings::instance(), &Settings::settingsChanged, this, &ServerConfigDialog::onSettingChanged);
   connect(Settings::instance(), &Settings::settingsWritableChanged, this, &ServerConfigDialog::updateControls);
 }
 
@@ -577,17 +572,19 @@ void ServerConfigDialog::setServerConfig()
 
 bool ServerConfigDialog::addComputer(const QString &clientName, bool doSilent)
 {
-  bool isAccepted = false;
   Computer newComputer(clientName);
-
-  if (ComputerSettingsDialog dlg(this, &newComputer, &model().m_computers);
-      doSilent || dlg.exec() == QDialog::Accepted) {
-    model().addComputer(newComputer);
-    isAccepted = true;
+  if (!doSilent) {
+    ComputerSettingsDialog dialog(this, &newComputer, &serverConfig().computers());
+    if (dialog.exec() != QDialog::Accepted) {
+      return false;
+    }
   }
 
-  ui->lblNewComputer->setEnabled(!model().isFull());
-  return isAccepted;
+  serverConfig().computers().addNextToServer(newComputer);
+  ui->computerLayoutView->refresh();
+  ui->computerLayoutView->select(newComputer.name());
+  setButtonBoxEnabledButtons();
+  return true;
 }
 
 bool ServerConfigDialog::isGeneralConfigModified() const

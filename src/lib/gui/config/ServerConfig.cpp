@@ -11,28 +11,15 @@
 #include "common/Hotkey.h"
 #include "common/Settings.h"
 
-#include <QAbstractButton>
-#include <QPushButton>
+#include <algorithm>
+#include <iterator>
 
 using enum ComputerConfig::SwitchCorner;
 using enum ComputerConfig::Fix;
 
-static const struct
-{
-  int x;
-  int y;
-  const char *name;
-} neighbourDirs[] = {
-    {1, 0, "right"},
-    {-1, 0, "left"},
-    {0, -1, "up"},
-    {0, 1, "down"},
+namespace layout = deskflow::gui::layout;
 
-};
-
-const int serverDefaultIndex = 7;
-
-ServerConfig::ServerConfig(int columns, int rows) : m_computers(columns), m_columns(columns), m_rows(rows)
+ServerConfig::ServerConfig()
 {
   recall();
 }
@@ -59,17 +46,6 @@ void ServerConfig::save(QFile &file) const
 {
   QTextStream outStream(&file);
   outStream << *this;
-}
-
-void ServerConfig::setupComputers()
-{
-  computers().clear();
-  hotkeys().clear();
-
-  // There must always be computer objects for each cell in the computers QList.
-  // Unused computers are identified by having an empty name.
-  for (int i = 0; i < m_columns * m_rows; i++)
-    addComputer(Computer());
 }
 
 void ServerConfig::commit()
@@ -107,21 +83,18 @@ void ServerConfig::recall()
 
   settings().beginGroup("internalConfig");
 
-  m_columns = Settings::value(Settings::Server::GridWidth).toInt();
-  m_rows = Settings::value(Settings::Server::GridHeight).toInt();
+  computers().clear();
+  hotkeys().clear();
 
-  // we need to know the number of columns and rows before we can set up
-  // ourselves
-  setupComputers();
-
-  int numComputers = settings().beginReadArray("screens");
-  Q_ASSERT(numComputers <= computers().size());
+  const int numComputers = settings().beginReadArray("screens");
   for (int i = 0; i < numComputers; i++) {
     settings().setArrayIndex(i);
-    computers()[i].loadSettings(settings());
-    if (getServerName() == computers()[i].name()) {
-      computers()[i].markAsServer();
+    Computer computer;
+    computer.loadSettings(settings());
+    if (getServerName() == computer.name()) {
+      computer.markAsServer();
     }
+    computers().append(computer);
   }
   settings().endArray();
 
@@ -135,40 +108,44 @@ void ServerConfig::recall()
   settings().endArray();
 
   settings().endGroup();
+
+  convertGrid(Settings::value(Settings::Server::GridWidth).toInt());
 }
 
-int ServerConfig::adjacentComputerIndex(int idx, int deltaColumn, int deltaRow) const
+void ServerConfig::convertGrid(int columns)
 {
-  if (computers()[idx].isNull())
-    return -1;
+  // a grid has an entry for every cell, without a name if it is empty
+  const bool isGrid = std::ranges::none_of(computers(), &Computer::hasPosition);
+  if (isGrid && !computers().isEmpty()) {
+    QList<layout::Monitors> cells;
+    for (const auto &computer : std::as_const(m_computers)) {
+      cells.append(computer.isNull() ? layout::Monitors() : computer.monitors());
+    }
+    const auto positions = layout::gridPositions(cells, columns);
+    for (int i = 0; i < positions.size(); i++) {
+      computers()[i].setPosition(positions[i]);
+    }
+  }
+  computers().removeIf([](const Computer &computer) { return computer.isNull(); });
 
-  // if we're at the left or right end of the table, don't find results going
-  // further left or right
-  if ((deltaColumn > 0 && (idx + 1) % m_columns == 0) || (deltaColumn < 0 && idx % m_columns == 0))
-    return -1;
-
-  int arrayPos = idx + deltaColumn + deltaRow * m_columns;
-
-  if (arrayPos >= computers().size() || arrayPos < 0)
-    return -1;
-
-  return arrayPos;
+  ComputerList unplaced;
+  std::ranges::copy_if(computers(), std::back_inserter(unplaced), [](const Computer &computer) {
+    return !computer.hasPosition();
+  });
+  computers().removeIf([](const Computer &computer) { return !computer.hasPosition(); });
+  for (const auto &computer : std::as_const(unplaced)) {
+    computers().addNextToServer(computer);
+  }
+  computers().alignToServer();
 }
 
 QTextStream &operator<<(QTextStream &outStream, const ServerConfig &config)
 {
-  outStream << "section: links" << Qt::endl;
+  outStream << "section: layout" << Qt::endl;
 
-  for (int i = 0; const auto &computer : config.computers()) {
-    if (!computer.isNull()) {
-      outStream << "\t" << computer.name() << ":\n";
-      for (const auto &neighbour : std::as_const(neighbourDirs)) {
-        int idx = config.adjacentComputerIndex(i, neighbour.x, neighbour.y);
-        if (idx != -1 && !config.computers()[idx].isNull())
-          outStream << "\t\t" << neighbour.name << " = " << config.computers()[idx].name() << Qt::endl;
-      }
-    }
-    i++;
+  for (const auto &computer : config.computers()) {
+    const auto position = computer.position();
+    outStream << "\t" << computer.name() << " = " << position.x() << "," << position.y() << Qt::endl;
   }
 
   outStream << "end" << Qt::endl << Qt::endl;
@@ -220,20 +197,6 @@ bool ServerConfig::useExternalConfig() const
   return Settings::value(Settings::Server::ExternalConfig).toBool();
 }
 
-bool ServerConfig::isFull() const
-{
-  bool isFull = true;
-
-  for (const auto &computer : computers()) {
-    if (computer.isNull()) {
-      isFull = false;
-      break;
-    }
-  }
-
-  return isFull;
-}
-
 bool ServerConfig::computerExists(const QString &computerName) const
 {
   bool isExists = false;
@@ -248,18 +211,48 @@ bool ServerConfig::computerExists(const QString &computerName) const
   return isExists;
 }
 
-void ServerConfig::addClient(const QString &clientName)
+void ServerConfig::ensureServer()
 {
-  int serverIndex = -1;
-  const auto computerName = Settings::value(Settings::Core::ComputerName).toString();
-
-  if (findComputerName(computerName, serverIndex)) {
-    m_computers[serverIndex].markAsServer();
-  } else {
-    fixNoServer(computerName, serverIndex);
+  const auto name = getServerName();
+  for (auto &computer : computers()) {
+    if (computer.name() == name) {
+      computer.markAsServer();
+      return;
+    }
   }
 
-  m_computers.addComputerByPriority(Computer(clientName));
+  Computer server(name);
+  server.markAsServer();
+  server.setPosition({});
+  computers().append(server);
+  computers().separate();
+}
+
+bool ServerConfig::updateMonitors(const QString &name, const layout::Monitors &monitors)
+{
+  const auto computer = std::ranges::find(computers(), name, &Computer::name);
+  if (computer == computers().end()) {
+    // the server is only part of the list once there is something to arrange
+    if (name == getServerName()) {
+      Computer(name).setKnownMonitors(monitors);
+    }
+    return false;
+  }
+
+  const bool wasKnown = computer->hasKnownMonitors();
+  const auto before = computer->monitors();
+  if (wasKnown && before == monitors) {
+    computer->setKnownMonitors(monitors);
+    return false;
+  }
+  computer->setKnownMonitors(monitors);
+
+  const auto oldPosition = computer->position();
+  if (!wasKnown) {
+    computer->setPosition(layout::anchoredPosition(oldPosition, before, monitors, computers().otherMonitors(name)));
+  }
+  const bool hasMoved = computer->position() != oldPosition;
+  return computers().separate(name) || hasMoved;
 }
 
 void ServerConfig::setConfigFile(const QString &configFile) const
@@ -270,32 +263,6 @@ void ServerConfig::setConfigFile(const QString &configFile) const
 void ServerConfig::setUseExternalConfig(bool useExternalConfig) const
 {
   Settings::setValue(Settings::Server::ExternalConfig, useExternalConfig);
-}
-
-bool ServerConfig::findComputerName(const QString &name, int &index)
-{
-  bool found = false;
-  for (int i = 0; i < computers().size(); i++) {
-    if (!computers()[i].isNull() && computers()[i].name().compare(name) == 0) {
-      index = i;
-      found = true;
-      break;
-    }
-  }
-  return found;
-}
-
-bool ServerConfig::fixNoServer(const QString &name, int &index)
-{
-  bool fixed = false;
-  if (computers()[serverDefaultIndex].isNull()) {
-    m_computers[serverDefaultIndex].setName(name);
-    m_computers[serverDefaultIndex].markAsServer();
-    index = serverDefaultIndex;
-    fixed = true;
-  }
-
-  return fixed;
 }
 
 QSettingsProxy &ServerConfig::settings()

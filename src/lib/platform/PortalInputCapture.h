@@ -17,9 +17,10 @@
 #include <libportal/inputcapture.h>
 #include <libportal/portal.h>
 
+#include <atomic>
 #include <cstdint>
 #include <map>
-#include <utility>
+#include <mutex>
 #include <vector>
 
 namespace deskflow {
@@ -38,6 +39,13 @@ public:
   void disable();
   void release();
   void release(double x, double y);
+
+  //! Set the edges that lead to another computer
+  /*!
+  The barriers are replaced once the pointer is no longer captured.
+  */
+  void setEdges(const MonitorEdgeList &edges);
+
   bool isActive() const
   {
     return m_isActive;
@@ -105,47 +113,11 @@ private:
     SelectionTransfer,
   };
 
-  enum class BarrierSide : uint8_t
-  {
-    Left,
-    Right,
-    Top,
-    Bottom
-  };
-
-  struct BarrierInfo
-  {
-    guint id = 0;
-    BarrierSide side = BarrierSide::Left;
-    gint x = 0;
-    gint y = 0;
-    guint width = 0;
-    guint height = 0;
-    gint x1 = 0;
-    gint y1 = 0;
-    gint x2 = 0;
-    gint y2 = 0;
-  };
-
-  struct Bounds
-  {
-    gint left = 0;
-    gint top = 0;
-    gint right = 0;
-    gint bottom = 0;
-  };
-
-  static const char *barrierSideName(BarrierSide side);
-  static int
-  scaleCoordinateBetweenRanges(double value, int sourceMin, int sourceMax, int destinationMin, int destinationMax);
-  bool getPortalBounds(Bounds &bounds) const;
-  bool getClosestReleaseBarrier(
-      double x, double y, int computerLeft, int computerTop, int computerRight, int computerBottom,
-      const Bounds &portalBounds, BarrierInfo &barrier
-  ) const;
-  std::pair<int, int> mapPortalActivationToComputerPosition(guint barrierId, double rawX, double rawY) const;
-  std::pair<double, double> mapPortalReleasePosition(double x, double y) const;
-  void addBarrier(guint id, BarrierSide side, gint zoneX, gint zoneY, guint zoneWidth, guint zoneHeight);
+  void scheduleUpdate();
+  void updateBarriers();
+  void handleReleased();
+  void clearBarriers();
+  void addBarrier(guint id, const MonitorEdge &edge);
 
   EiComputer *m_computer = nullptr;
   IEventQueue *m_events = nullptr;
@@ -165,11 +137,22 @@ private:
   };
 
   bool m_enabled = false;
-  bool m_isActive = false;
-  std::uint32_t m_activationId = 0;
+  std::atomic<bool> m_isActive = false;
+  std::atomic<std::uint32_t> m_activationId = 0;
 
+  // only used on the glib thread
   std::vector<XdpInputCapturePointerBarrier *> m_barriers;
-  std::vector<BarrierInfo> m_barrierInfo;
+  MonitorEdgeList m_appliedEdges;
+  MonitorEdgeList m_requestedBarriers;
+  bool m_areBarriersStale = false;
+  bool m_isSettingBarriers = false;
+  std::atomic<bool> m_isUpdatePending = false;
+
+  // shared between threads
+  std::mutex m_mutex;
+  MonitorEdgeList m_edges;
+  MonitorEdgeList m_activeBarriers;
+  MonitorList m_zones;
 
   EiClipboard *m_clipboard = nullptr;
 };

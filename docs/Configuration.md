@@ -146,8 +146,8 @@ This section contains options used when in server mode it will begin with `[serv
 | enableSwitchDoubleTap  | `true` or `false` | Enables the doubletap to switch method (default: false)|
 | externalConfig     | `true` or `false` | When true use the external config path |
 | externalConfigFile | Filepath          | Path the server config file if it does not exist the GUI will it generated based on the `internalConfig` section.|
-| gridHeight         | int               | Height of the server's intenal grid used for the computer layout (default: 3)|
-| gridWidth          | int               | Width of the server's intenal grid used for the computer layout (default: 5) |
+| gridHeight         | int               | Height of the grid used by older versions for the computer layout (default: 3)|
+| gridWidth          | int               | Width of the grid used by older versions for the computer layout. Only used to convert that grid to positions (default: 5) |
 | heartbeat          | int               | The server will expect each client to send a message no less than every `N` milliseconds. If no message arrives from a client within `3N` seconds the server forces that client to disconnect. If deskflow fails to detect clients disconnecting while the server is sleeping or vice versa, try using this option.|
 | protocol           | `barrier` or `synergy` | The protocol to use when saying hello to clients. Can be set to barrier or synergy. If not set barrier is used as the default |
 |relativeMouseMoves  | `true` or `false` | If set to ''true'' then secondary computers move the mouse using relative rather than absolute mouse moves when and only when the cursor is locked to the computer (by ''Scroll Lock'' or a configured hot key). This is intended to make Deskflow work better with certain games. If set to ''false'' or not set then all mouse moves are absolute.|
@@ -165,6 +165,8 @@ Each computer will have a section where its configuration will be stored, if the
 |:-----------------------|:-----------------:|:-----------|
 | aliases                | Comma separated list of hostnames | Names here will be used as alternatives for the computer. Names must be valid hostnames. |
 | name                   | Valid hostname    | The name of the client. |
+| monitors               | `x,y,width,height` for each monitor, separated by `;` | The last known monitors of this computer, used by the GUI to draw it. Updated when the computer connects. |
+| position               | Point             | Offset of this computer in the layout, set by the GUI. See [layout section](#layout-section). |
 | halfDuplexCapsLock     | `true` or `false` | This computer has a ''Caps Lock'' key that doesn't report a press and a release event when the user presses it but instead reports a press event when it's turned on and a release event when it's turned off. If ''Caps Lock'' acts strangely on all computers then you may need to set this option to true on the server. If it acts strangely on one computer then that computer may need the option set to true.|
 | halfDuplexNumLock      | `true` or `false` | This computer has a ''Num Lock'' key that doesn't report a press and a release event when the user presses it but instead reports a press event when it's turned on and a release event when it's turned off. If ''Num Lock'' acts strangely on all computers then you may need to set this option to true on the server. If it acts strangely on one computer then that computer may need the option set to true.|
 | halfDuplexScrollLock   | `true` or `false` | This computer has a ''Scroll Lock'' key that doesn't report a press and a release event when the user presses it but instead reports a press event when it's turned on and a release event when it's turned off. If ''Scroll Lock'' acts strangely on all computers then you may need to set this option to true on the server. If it acts strangely on one computer then that computer may need the option set to true.|
@@ -236,6 +238,7 @@ end
 Comments are introduced by ''#'' and continue to the end of the line. ''name'' must be one of the following:
 
 * ''links''
+* ''layout''
 * ''options''
 
 The file is parsed top to bottom and names cannot be used before they've been defined in the general config or as an alias in the general config.
@@ -270,6 +273,36 @@ end
 This indicates that computer ''larry'' is to the right of computer ''moe'' (so moving the cursor off the right edge of ''moe'' would make it appear at the left edge of ''larry''), the left half of curly is above the right half of ''moe'', ''moe'' is to the left of ''larry'' (edges are not necessarily symmetric so you have to provide both directions), the right half of curly is above the left half of ''larry'', all of ''moe'' is below the left half of ''curly'', and the left half of ''larry'' is below the right half of ''curly''.
 
 Note that links do not have to be symmetrical; for instance, here the edge between ''moe'' and ''curly'' maps to different ranges depending on if you're going up or down. In fact links don't have to be bidirectional. You can configure the right of ''moe'' to go to ''larry'' without a link from the left of ''larry'' to ''moe''. It's possible to configure a computer with no outgoing links; the cursor will get stuck on that computer unless you have a hot key configured to switch off of that computer.
+
+### layout section
+
+Places computers by the position of their monitors. Each line has the form:
+```
+	name = x,y
+```
+
+Every computer has its own coordinates, as set in the display settings of its operating system. ''x'' and ''y'' are the offset in pixels from those coordinates to the shared layout, so all monitors of a computer move together. Offsets can be negative.
+
+```
+section: layout
+	desktop = 0,0
+	laptop = 1920,-300
+end
+```
+
+When the cursor leaves a monitor Deskflow looks straight outward for the nearest monitor in the layout:
+
+ - A monitor of another connected computer: the cursor enters it at the same height (or horizontal position). One pixel in the layout is one pixel on every computer, edges are not scaled.
+ - A monitor of the same computer: Deskflow doesn't switch, the operating system moves the cursor.
+ - No monitor: the cursor stays on the monitor it is on.
+
+Notes:
+
+ - If there is a ''layout'' section then ''links'' are ignored.
+ - A computer that is not listed can't be reached by moving the cursor, hot keys can still switch to it.
+ - Computers should not overlap.
+ - Clients older than protocol version 1.9, and computers using X11 or macOS, are treated as one monitor that covers all of their monitors.
+ - On Wayland the desktop decides which edges can be used. KDE Plasma only accepts complete edges of a monitor, so an edge that is partly covered by another monitor of the server can't be used for switching.
 
 ### options section
 

@@ -26,6 +26,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <tuple>
 #include <unistd.h>
 #include <vector>
 
@@ -62,6 +63,9 @@ EiComputer::EiComputer(bool isPrimary, IEventQueue *events, bool usePortal)
       handleConnectedToEisEvent(e);
     });
     if (isPrimary) {
+      m_events->addHandler(EventTypes::EIZonesChanged, getEventTarget(), [this](const auto &e) {
+        handleZonesChanged(e);
+      });
       // Portal input capture manages its own clipboard
       m_portalInputCapture = new PortalInputCapture(this, m_events);
 #ifdef HAVE_LIBPORTAL_SHORTCUTS
@@ -205,22 +209,23 @@ void EiComputer::getShape(int32_t &x, int32_t &y, int32_t &w, int32_t &h) const
   h = m_h;
 }
 
+MonitorList EiComputer::getMonitors() const
+{
+  return m_monitors;
+}
+
 void EiComputer::getCursorPos(int32_t &x, int32_t &y) const
 {
   x = m_cursorX;
   y = m_cursorY;
 }
 
-void EiComputer::reconfigure(uint32_t activeSides)
+void EiComputer::reconfigure(const MonitorEdgeList &activeEdges)
 {
-  const static auto sidesText = sidesMaskToString(activeSides);
-  LOG_DEBUG("active sides: %s (0x%02x)", sidesText.c_str(), activeSides);
-  m_activeSides = activeSides;
-}
-
-std::uint32_t EiComputer::activeSides()
-{
-  return m_activeSides;
+  LOG_DEBUG("active edges: %s", edgesToString(activeEdges).c_str());
+  if (m_portalInputCapture) {
+    m_portalInputCapture->setEdges(activeEdges);
+  }
 }
 
 void EiComputer::warpCursor(int32_t x, int32_t y)
@@ -559,45 +564,48 @@ bool EiComputer::isPrimary() const
 
 void EiComputer::updateShape()
 {
-  std::uint32_t newW = 1;
-  std::uint32_t newH = 1;
-  std::uint32_t newX = std::numeric_limits<uint32_t>::max();
-  std::uint32_t newY = std::numeric_limits<uint32_t>::max();
-  bool foundRegion = false;
-  for (auto it = m_eiDevices.begin(); it != m_eiDevices.end(); it++) {
-    auto idx = 0;
-    struct ei_region *r;
-    while ((r = ei_device_get_region(*it, idx++)) != nullptr) {
-      foundRegion = true;
-      newX = std::min(ei_region_get_x(r), newX);
-      newY = std::min(ei_region_get_y(r), newY);
-      newW = std::max(ei_region_get_x(r) + ei_region_get_width(r), newW);
-      newH = std::max(ei_region_get_y(r) + ei_region_get_height(r), newH);
+  auto monitors = m_zones;
+  if (monitors.empty()) {
+    for (auto *device : m_eiDevices) {
+      size_t index = 0;
+      while (auto *region = ei_device_get_region(device, index++)) {
+        monitors.push_back(
+            {static_cast<int32_t>(ei_region_get_x(region)), static_cast<int32_t>(ei_region_get_y(region)),
+             static_cast<int32_t>(ei_region_get_width(region)), static_cast<int32_t>(ei_region_get_height(region))}
+        );
+      }
     }
   }
 
-  if (!foundRegion) {
+  // several devices can report the same monitors, in any order
+  std::ranges::sort(monitors, {}, [](const auto &monitor) {
+    return std::tuple{monitor.x, monitor.y, monitor.w, monitor.h};
+  });
+  const auto duplicates = std::ranges::unique(monitors);
+  monitors.erase(duplicates.begin(), duplicates.end());
+
+  if (monitors.empty()) {
     LOG_DEBUG("logical output size: unchanged (no region-reporting device present)");
     return;
   }
 
-  LOG_DEBUG("logical output size: %dx%d@%d.%d", newW, newH, newX, newY);
+  const auto shape = boundingBox(monitors);
+  LOG_DEBUG("logical output size: %dx%d@%d.%d, %zu monitor(s)", shape.w, shape.h, shape.x, shape.y, monitors.size());
 
-  const bool changed = newX != m_x || newY != m_y || newW != m_w || newH != m_h;
-
-  if (!m_isShapeInitialized) {
-    m_cursorX = newX + newW / 2;
-    m_cursorY = newY + newH / 2;
-    m_isShapeInitialized = true;
-  } else if (changed) {
-    m_cursorX = std::clamp(m_cursorX, static_cast<int32_t>(newX), static_cast<int32_t>(newX + newW - 1));
-    m_cursorY = std::clamp(m_cursorY, static_cast<int32_t>(newY), static_cast<int32_t>(newY + newH - 1));
+  const bool changed = monitors != m_monitors;
+  if (m_monitors.empty()) {
+    m_cursorX = shape.x + shape.w / 2;
+    m_cursorY = shape.y + shape.h / 2;
   }
 
-  m_x = newX;
-  m_y = newY;
-  m_w = newW;
-  m_h = newH;
+  const auto monitor = closestMonitor(monitors, m_cursorX, m_cursorY);
+  std::tie(m_cursorX, m_cursorY) = closestPosition(monitor, m_cursorX, m_cursorY);
+
+  m_monitors = std::move(monitors);
+  m_x = shape.x;
+  m_y = shape.y;
+  m_w = shape.w;
+  m_h = shape.h;
 
   if (changed) {
     sendEvent(EventTypes::ComputerShapeChanged, nullptr);
@@ -939,6 +947,12 @@ void EiComputer::handleConnectedToEisEvent(const Event &event)
   if (rc != 0) {
     LOG_WARN("failed to set up ei: %s", strerror(-rc));
   }
+}
+
+void EiComputer::handleZonesChanged(const Event &event)
+{
+  m_zones = static_cast<ZonesEventData *>(event.getDataObject())->zones();
+  updateShape();
 }
 
 void EiComputer::handlePortalSessionClosed()

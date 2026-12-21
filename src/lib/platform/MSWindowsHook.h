@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include "deskflow/MonitorTypes.h"
+
 #include <stdint.h>
 
 #define WIN32_LEAN_AND_MEAN
@@ -57,8 +59,8 @@ public:
 
   int cleanup();
 
-  void setSides(uint32_t sides);
-  uint32_t getSides();
+  //! Set the monitor edges that lead to another computer
+  void setEdges(const deskflow::MonitorEdgeList &edges);
 
   void setZone(int32_t x, int32_t y, int32_t w, int32_t h, int32_t jumpZoneSize);
 

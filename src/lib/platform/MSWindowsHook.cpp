@@ -6,10 +6,10 @@
  */
 
 #include "platform/MSWindowsHook.h"
-#include "base/DirectionTypes.h"
 #include "base/Log.h"
 #include "deskflow/DisplayException.h"
 
+#include <algorithm>
 #include <cstring>
 #include <mutex>
 
@@ -26,7 +26,8 @@ static HHOOK g_keyboardLL = nullptr;
 static HHOOK g_mouseLL = nullptr;
 static bool g_screenSaver = false;
 static EHookMode g_mode = kHOOK_DISABLE;
-static uint32_t g_zoneSides = 0;
+static deskflow::MonitorEdgeList g_zoneEdges;
+static std::mutex g_zoneEdgesMutex;
 static int32_t g_zoneSize = 0;
 static int32_t g_xComputer = 0;
 static int32_t g_yComputer = 0;
@@ -102,7 +103,7 @@ int MSWindowsHook::init(DWORD threadID)
 
   // set defaults
   g_mode = kHOOK_DISABLE;
-  g_zoneSides = 0;
+  setEdges({});
   g_zoneSize = 0;
   g_xComputer = 0;
   g_yComputer = 0;
@@ -121,14 +122,10 @@ int MSWindowsHook::cleanup()
   return 1;
 }
 
-void MSWindowsHook::setSides(uint32_t sides)
+void MSWindowsHook::setEdges(const deskflow::MonitorEdgeList &edges)
 {
-  g_zoneSides = sides;
-}
-
-uint32_t MSWindowsHook::getSides()
-{
-  return g_zoneSides;
+  std::scoped_lock lock{g_zoneEdgesMutex};
+  g_zoneEdges = edges;
 }
 
 void MSWindowsHook::setZone(int32_t x, int32_t y, int32_t w, int32_t h, int32_t jumpZoneSize)
@@ -597,18 +594,9 @@ static bool mouseHookHandler(WPARAM wParam, int32_t x, int32_t y, int32_t data)
 
       // check for mouse inside jump zone
       bool inside = false;
-      using enum DirectionMask;
-      if (!inside && (g_zoneSides & static_cast<int>(LeftMask)) != 0) {
-        inside = (x < g_xComputer + g_zoneSize);
-      }
-      if (!inside && (g_zoneSides & static_cast<int>(RightMask)) != 0) {
-        inside = (x >= g_xComputer + g_wComputer - g_zoneSize);
-      }
-      if (!inside && (g_zoneSides & static_cast<int>(TopMask)) != 0) {
-        inside = (y < g_yComputer + g_zoneSize);
-      }
-      if (!inside && (g_zoneSides & static_cast<int>(BottomMask)) != 0) {
-        inside = (y >= g_yComputer + g_hComputer - g_zoneSize);
+      {
+        std::scoped_lock lock{g_zoneEdgesMutex};
+        inside = std::ranges::any_of(g_zoneEdges, [x, y](const auto &edge) { return edge.contains(x, y, g_zoneSize); });
       }
 
       // relay the event

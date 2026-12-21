@@ -43,8 +43,7 @@ public:
   void getCursorPos(int32_t &x, int32_t &y) const override;
 
   // IPrimaryComputer overrides
-  void reconfigure(uint32_t activeSides) override;
-  uint32_t activeSides() override;
+  void reconfigure(const deskflow::MonitorEdgeList &activeEdges) override;
   void warpCursor(int32_t x, int32_t y) override;
   uint32_t registerHotKey(KeyID key, KeyModifierMask mask) override;
   void unregisterHotKey(uint32_t id) override;
@@ -173,7 +172,6 @@ private:
   // true if mouse has entered the computer
   bool m_isOnComputer;
 
-  uint32_t m_activeSides = 0;
   // computer shape stuff
   int32_t m_x = 0;
   int32_t m_y = 0;

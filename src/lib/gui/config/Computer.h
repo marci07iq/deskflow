@@ -9,13 +9,13 @@
 #pragma once
 
 #include "ComputerConfig.h"
+#include "ComputerLayout.h"
 
 #include "common/KeyboardModifier.h"
 #include "common/QSettingsProxy.h"
 
-#include <QIcon>
 #include <QList>
-#include <QPixmap>
+#include <QPoint>
 #include <QString>
 #include <QStringList>
 
@@ -26,28 +26,10 @@ class ComputerSettingsDialog;
 class Computer : public ComputerConfig
 {
   friend class ComputerSettingsDialog;
-  friend class ComputerSetupModel;
-  friend class ComputerSetupView;
-
-  friend QDataStream &operator<<(QDataStream &outStream, const Computer &computer)
-  {
-    return outStream << computer.name() << computer.switchCornerSize() << computer.aliases() << computer.modifiers()
-                     << computer.switchCorners() << computer.fixes() << computer.isServer();
-  }
-
-  friend QDataStream &operator>>(QDataStream &inStream, Computer &computer)
-  {
-    return inStream >> computer.m_Name >> computer.m_SwitchCornerSize >> computer.m_Aliases >> computer.m_Modifiers >>
-           computer.m_SwitchCorners >> computer.m_Fixes >> computer.m_isServer;
-  }
 
 public:
   explicit Computer(const QString &name = QString());
 
-  [[nodiscard]] const QPixmap &pixmap() const
-  {
-    return m_Pixmap;
-  }
   [[nodiscard]] const QString &name() const
   {
     return m_Name;
@@ -94,9 +76,28 @@ public:
   void saveSettings(QSettingsProxy &settings) const;
   [[nodiscard]] QString screensSection() const;
 
-  [[nodiscard]] bool swapped() const
+  //! Monitors in the computer's own coordinates
+  /*!
+  Until the computer has reported its monitors this is a guess, see hasKnownMonitors().
+  */
+  [[nodiscard]] deskflow::gui::layout::Monitors monitors() const;
+  [[nodiscard]] bool hasKnownMonitors() const;
+  void setKnownMonitors(const deskflow::gui::layout::Monitors &monitors) const;
+
+  //! Offset from the computer's own coordinates to the plane that all computers share
+  [[nodiscard]] QPoint position() const
   {
-    return m_Swapped;
+    return m_position;
+  }
+  void setPosition(const QPoint position)
+  {
+    m_position = position;
+    m_hasPosition = true;
+  }
+  //! False for computers that were only ever part of a grid
+  [[nodiscard]] bool hasPosition() const
+  {
+    return m_hasPosition;
   }
 
   void setName(const QString &name)
@@ -151,19 +152,15 @@ protected:
   {
     return m_Fixes;
   }
-  void setSwapped(const bool on)
-  {
-    m_Swapped = on;
-  }
 
 private:
-  QPixmap m_Pixmap = QIcon::fromTheme("video-display").pixmap(QSize(96, 96));
   QString m_Name = {};
   QStringList m_Aliases = {};
   QList<int> m_Modifiers = {0, 1, 2, 3, 4, 5, 6};
   QList<bool> m_SwitchCorners = {false, false, false, false};
   int m_SwitchCornerSize = 0;
   QList<bool> m_Fixes{false, false, false, false};
-  bool m_Swapped = false;
+  QPoint m_position;
+  bool m_hasPosition = false;
   bool m_isServer = false;
 };

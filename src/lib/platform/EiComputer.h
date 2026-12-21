@@ -20,6 +20,7 @@
 #include <libei.h>
 #include <map>
 #include <mutex>
+#include <utility>
 #include <vector>
 
 struct ei;
@@ -45,6 +46,25 @@ class EiComputer : public PlatformComputer
   friend class EiHotKeyModifierMatchingTests;
 
 public:
+  //! Monitors reported by the input capture portal
+  class ZonesEventData : public EventData
+  {
+  public:
+    explicit ZonesEventData(MonitorList zones) : m_zones{std::move(zones)}
+    {
+      // do nothing
+    }
+    ~ZonesEventData() override = default;
+
+    const MonitorList &zones() const
+    {
+      return m_zones;
+    }
+
+  private:
+    MonitorList m_zones;
+  };
+
   EiComputer(bool isPrimary, IEventQueue *events, bool usePortal);
   ~EiComputer() override;
 
@@ -52,11 +72,11 @@ public:
   void *getEventTarget() const final;
   bool getClipboard(ClipboardID id, IClipboard *) const override;
   void getShape(std::int32_t &x, std::int32_t &y, std::int32_t &width, std::int32_t &height) const override;
+  MonitorList getMonitors() const override;
   void getCursorPos(std::int32_t &x, std::int32_t &y) const override;
 
   // IPrimaryComputer overrides
-  void reconfigure(std::uint32_t activeSides) override;
-  std::uint32_t activeSides() override;
+  void reconfigure(const MonitorEdgeList &activeEdges) override;
   void warpCursor(std::int32_t x, std::int32_t y) override;
   std::uint32_t registerHotKey(KeyID key, KeyModifierMask mask) override;
   void unregisterHotKey(std::uint32_t id) override;
@@ -132,6 +152,7 @@ private:
 
   void handleConnectedToEisEvent(const Event &event);
   void handlePortalSessionClosed();
+  void handleZonesChanged(const Event &event);
   void ensureEmulating() const;
   void stopEmulating() const;
   void cancelIdleEmulationTimer() const;
@@ -178,12 +199,16 @@ private:
   // Chosen empirically on one machine in 2026-06; not derived from any protocol constant.
   static constexpr double s_idleEmulationTimeout = 4.0;
 
-  std::uint32_t m_activeSides = 0;
-  std::uint32_t m_x = 0;
-  std::uint32_t m_y = 0;
-  std::uint32_t m_w = 0;
-  std::uint32_t m_h = 0;
-  bool m_isShapeInitialized = false;
+  // empty until the portal or libei has reported them
+  MonitorList m_monitors;
+
+  // monitors reported by the input capture portal, only used on the server
+  MonitorList m_zones;
+
+  std::int32_t m_x = 0;
+  std::int32_t m_y = 0;
+  std::int32_t m_w = 0;
+  std::int32_t m_h = 0;
 
   // true if mouse has entered the computer
   bool m_isOnComputer;

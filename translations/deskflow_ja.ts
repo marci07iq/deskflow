@@ -179,6 +179,17 @@ p, li { white-space: pre-wrap; }
     </message>
 </context>
 <context>
+    <name>ComputerLayoutView</name>
+    <message>
+        <source>&lt;center&gt;Computer: &lt;b&gt;%1&lt;/b&gt;&lt;/center&gt;&lt;br&gt;Double click to edit settings</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&lt;br&gt;The actual monitors are shown once it has connected</source>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
     <name>ComputerSettingsDialog</name>
     <message>
         <source>Computer settings</source>
@@ -333,7 +344,7 @@ p, li { white-space: pre-wrap; }
     <name>ComputerSetupModel</name>
     <message>
         <source>&lt;center&gt;Computer: &lt;b&gt;%1&lt;/b&gt;&lt;/center&gt;&lt;br&gt;Double click to edit settings&lt;br&gt;Drag computer to the trashcan to remove it</source>
-        <translation type="unfinished">&lt;center&gt;コンピュータ: &lt;b&gt;%1&lt;/b&gt;&lt;/center&gt;&lt;br&gt;ダブルクリックして設定を編集&lt;br&gt;コンピュータをゴミ箱にドラッグして削除</translation>
+        <translation type="obsolete">&lt;center&gt;コンピュータ: &lt;b&gt;%1&lt;/b&gt;&lt;/center&gt;&lt;br&gt;ダブルクリックして設定を編集&lt;br&gt;コンピュータをゴミ箱にドラッグして削除</translation>
     </message>
 </context>
 <context>
@@ -753,7 +764,7 @@ Additionally, check you are able to %1 the server config file: %2</source>
     <message>
         <source>Unnamed</source>
         <extracomment>Used as the hostname. Translation may not contain spaces</extracomment>
-        <translation type="unfinished">Unnamed</translation>
+        <translation type="obsolete">Unnamed</translation>
     </message>
 </context>
 <context>
@@ -959,15 +970,15 @@ Additionally, check you are able to %1 the server config file: %2</source>
     </message>
     <message>
         <source>Drag a computer from the grid to the trashcan to remove it.</source>
-        <translation>コンピューターを削除するには、ゴミ箱にドラッグしてください。</translation>
+        <translation type="vanished">コンピューターを削除するには、ゴミ箱にドラッグしてください。</translation>
     </message>
     <message>
         <source>Configure the layout of your computer displays by dragging to where you want.</source>
-        <translation>コンピューターの画面を置きたい場所にドラッグして画面配置を設定してください。</translation>
+        <translation type="vanished">コンピューターの画面を置きたい場所にドラッグして画面配置を設定してください。</translation>
     </message>
     <message>
         <source>Drag to the grid to add a new computer.</source>
-        <translation>新しいコンピューターを追加するには、下の枠にドラッグしてください。</translation>
+        <translation type="vanished">新しいコンピューターを追加するには、下の枠にドラッグしてください。</translation>
     </message>
     <message>
         <source>Hotkeys</source>
@@ -1101,6 +1112,26 @@ Enabling this setting will disable the server config GUI.</source>
     <message>
         <source>Enable lock to computer at startup</source>
         <translation>起動時にコンピューター間移動のロックを有効にする</translation>
+    </message>
+    <message>
+        <source>Drag the computers to match how their monitors are arranged on your desk. The cursor moves to another computer wherever two monitors face each other.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Add a new computer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>&amp;Add</source>
+        <translation type="unfinished">追加(&amp;A)</translation>
+    </message>
+    <message>
+        <source>Edit the settings of the selected computer</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <source>Remove the selected computer</source>
+        <translation type="unfinished"></translation>
     </message>
 </context>
 <context>

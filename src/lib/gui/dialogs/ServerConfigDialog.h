@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "ComputerSetupModel.h"
 #include "common/NetworkProtocol.h"
 #include "config/ServerConfig.h"
 
@@ -35,7 +34,6 @@ public:
   }
 
 protected:
-  void onComputerRemoved();
   void addClient();
   bool addComputer(const QString &clientName, bool doSilent);
 
@@ -79,10 +77,6 @@ protected:
   {
     m_originalServerConfig = s;
   }
-  ComputerSetupModel &model()
-  {
-    return m_computerSetupModel;
-  }
 
 private:
   void save();
@@ -92,6 +86,8 @@ private:
   void refreshControls();
   void initConnections() const;
   void updateControls() const;
+  void updateComputerButtons() const;
+  void onSettingChanged(const QString &key);
   void restoreFromDefaults();
   void setServerConfig();
   bool isGeneralConfigModified() const;
@@ -99,8 +95,6 @@ private:
   void setButtonBoxEnabledButtons() const;
   std::unique_ptr<Ui::ServerConfigDialog> ui;
   QString m_message = "";
-  int m_columns;
-  int m_rows;
   ServerConfig &m_originalServerConfig;
   NetworkProtocol m_protocol;
   bool m_enableClipboard;
@@ -118,6 +112,5 @@ private:
   bool m_defaultLockToComputerState;
   QString m_originalServerConfigUsesExternalFile;
   ServerConfig m_serverConfig;
-  ComputerSetupModel m_computerSetupModel;
   SettingsDialogButtonBox *m_buttonBox = nullptr;
 };

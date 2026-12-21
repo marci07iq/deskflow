@@ -435,6 +435,11 @@ void MSWindowsComputer::getShape(int32_t &x, int32_t &y, int32_t &w, int32_t &h)
   h = m_h;
 }
 
+deskflow::MonitorList MSWindowsComputer::getMonitors() const
+{
+  return m_monitors;
+}
+
 void MSWindowsComputer::getCursorPos(int32_t &x, int32_t &y) const
 {
   m_desks->getCursorPos(x, y);
@@ -502,17 +507,11 @@ void MSWindowsComputer::updateDesktopThread()
   }
 }
 
-void MSWindowsComputer::reconfigure(uint32_t activeSides)
+void MSWindowsComputer::reconfigure(const deskflow::MonitorEdgeList &activeEdges)
 {
   assert(m_isPrimary);
-  const static auto sidesText = sidesMaskToString(activeSides);
-  LOG_DEBUG("active sides: %s (0x%02x)", sidesText.c_str(), activeSides);
-  m_hook.setSides(activeSides);
-}
-
-uint32_t MSWindowsComputer::activeSides()
-{
-  return m_hook.getSides();
+  LOG_DEBUG("active edges: %s", edgesToString(activeEdges).c_str());
+  m_hook.setEdges(activeEdges);
 }
 
 void MSWindowsComputer::warpCursor(int32_t x, int32_t y)
@@ -1317,12 +1316,14 @@ bool MSWindowsComputer::onDisplayChange()
 {
   // computer resolution may have changed.  save old shape.
   int32_t xOld = m_x, yOld = m_y, wOld = m_w, hOld = m_h;
+  const auto oldMonitors = m_monitors;
 
   // update shape
   updateComputerShape();
 
   // do nothing if resolution hasn't changed
-  if (xOld != m_x || yOld != m_y || wOld != m_w || hOld != m_h) {
+  // monitors can also be moved around without changing the overall shape
+  if (xOld != m_x || yOld != m_y || wOld != m_w || hOld != m_h || oldMonitors != m_monitors) {
     if (m_isPrimary) {
       if (!m_isOnComputer) {
         LOG_VERBOSE("centering cursor on display change: %+d, %+d", m_xCenter, m_yCenter);
@@ -1437,6 +1438,27 @@ void MSWindowsComputer::updateComputerShape()
   m_y = GetSystemMetrics(SM_YVIRTUALSCREEN);
   m_xCenter = GetSystemMetrics(SM_CXSCREEN) >> 1;
   m_yCenter = GetSystemMetrics(SM_CYSCREEN) >> 1;
+
+  m_monitors.clear();
+  EnumDisplayMonitors(
+      nullptr, nullptr,
+      [](HMONITOR, HDC, LPRECT rect, LPARAM data) -> BOOL {
+        const deskflow::MonitorRect monitor = {
+            rect->left, rect->top, rect->right - rect->left, rect->bottom - rect->top
+        };
+        // mirrored monitors have the same position
+        auto &monitors = *reinterpret_cast<deskflow::MonitorList *>(data);
+        if (std::ranges::find(monitors, monitor) == monitors.end()) {
+          monitors.push_back(monitor);
+        }
+        return TRUE;
+      },
+      reinterpret_cast<LPARAM>(&m_monitors)
+  );
+  std::ranges::sort(m_monitors, {}, [](const auto &monitor) { return std::pair{monitor.x, monitor.y}; });
+  if (m_monitors.empty()) {
+    m_monitors.push_back({m_x, m_y, m_w, m_h});
+  }
 
   // check for multiple monitors
   m_multimon = (m_w != GetSystemMetrics(SM_CXSCREEN) || m_h != GetSystemMetrics(SM_CYSCREEN));

@@ -238,5 +238,8 @@ enum class EventTypes : uint32_t
 
   /// Stop libei
   EISessionClosed,
+
+  /// The monitors reported by the input capture portal changed
+  EIZonesChanged,
 };
 } // namespace deskflow

@@ -45,85 +45,66 @@
           <number>6</number>
          </property>
          <item>
-          <widget class="RemoveComputerWidget" name="lblRemoveComputer">
-           <property name="acceptDrops">
-            <bool>true</bool>
-           </property>
-           <property name="toolTip">
-            <string>Drag a computer from the grid to the trashcan to remove it.</string>
-           </property>
-           <property name="frameShape">
-            <enum>QFrame::Shape::StyledPanel</enum>
-           </property>
-           <property name="frameShadow">
-            <enum>QFrame::Shadow::Raised</enum>
-           </property>
-          </widget>
-         </item>
-         <item>
-          <spacer name="horizontalSpacer_21">
-           <property name="orientation">
-            <enum>Qt::Orientation::Horizontal</enum>
-           </property>
-           <property name="sizeHint" stdset="0">
-            <size>
-             <width>40</width>
-             <height>20</height>
-            </size>
-           </property>
-          </spacer>
-         </item>
-         <item>
-          <widget class="QLabel" name="label_2">
+          <widget class="QLabel" name="lblComputersHelp">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Preferred" vsizetype="Preferred">
              <horstretch>1</horstretch>
              <verstretch>0</verstretch>
             </sizepolicy>
            </property>
-           <property name="maximumSize">
-            <size>
-             <width>310</width>
-             <height>16777215</height>
-            </size>
-           </property>
            <property name="text">
-            <string>Configure the layout of your computer displays by dragging to where you want.</string>
-           </property>
-           <property name="alignment">
-            <set>Qt::AlignmentFlag::AlignCenter</set>
+            <string>Drag the computers to match how their monitors are arranged on your desk. The cursor moves to another computer wherever two monitors face each other.</string>
            </property>
            <property name="wordWrap">
             <bool>true</bool>
            </property>
-           <property name="indent">
-            <number>-1</number>
+          </widget>
+         </item>
+         <item>
+          <widget class="QPushButton" name="btnAddComputer">
+           <property name="enabled">
+            <bool>true</bool>
+           </property>
+           <property name="toolTip">
+            <string>Add a new computer</string>
+           </property>
+           <property name="text">
+            <string>&amp;Add</string>
+           </property>
+           <property name="icon">
+            <iconset theme="QIcon::ThemeIcon::ListAdd"/>
            </property>
           </widget>
          </item>
          <item>
-          <spacer name="horizontalSpacer_22">
-           <property name="orientation">
-            <enum>Qt::Orientation::Horizontal</enum>
+          <widget class="QPushButton" name="btnEditComputer">
+           <property name="enabled">
+            <bool>false</bool>
            </property>
-           <property name="sizeHint" stdset="0">
-            <size>
-             <width>40</width>
-             <height>20</height>
-            </size>
+           <property name="toolTip">
+            <string>Edit the settings of the selected computer</string>
            </property>
-          </spacer>
+           <property name="text">
+            <string>&amp;Edit</string>
+           </property>
+           <property name="icon">
+            <iconset theme="document-edit"/>
+           </property>
+          </widget>
          </item>
          <item>
-          <widget class="NewComputerWidget" name="lblNewComputer">
+          <widget class="QPushButton" name="btnRemoveComputer">
+           <property name="enabled">
+            <bool>false</bool>
+           </property>
            <property name="toolTip">
-            <string>Drag to the grid to add a new computer.</string>
+            <string>Remove the selected computer</string>
            </property>
-           <property name="frameShape">
-            <enum>QFrame::Shape::StyledPanel</enum>
+           <property name="text">
+            <string>&amp;Remove</string>
            </property>
-           <property name="frameShadow">
-            <enum>QFrame::Shadow::Raised</enum>
+           <property name="icon">
+            <iconset theme="QIcon::ThemeIcon::ListRemove"/>
            </property>
           </widget>
          </item>
@@ -146,18 +127,12 @@
         </spacer>
        </item>
        <item>
-        <widget class="ComputerSetupView" name="computerSetupView">
+        <widget class="ComputerLayoutView" name="computerLayoutView">
          <property name="sizePolicy">
           <sizepolicy hsizetype="MinimumExpanding" vsizetype="Expanding">
            <horstretch>0</horstretch>
            <verstretch>0</verstretch>
           </sizepolicy>
-         </property>
-         <property name="acceptDrops">
-          <bool>true</bool>
-         </property>
-         <property name="autoFillBackground">
-          <bool>false</bool>
          </property>
         </widget>
        </item>
@@ -885,24 +860,16 @@ Enabling this setting will disable the server config GUI.</string>
  </widget>
  <customwidgets>
   <customwidget>
-   <class>ComputerSetupView</class>
-   <extends>QTableView</extends>
-   <header>widgets/ComputerSetupView.h</header>
-   <container>1</container>
-  </customwidget>
-  <customwidget>
-   <class>RemoveComputerWidget</class>
-   <extends>QLabel</extends>
-   <header>widgets/RemoveComputerWidget.h</header>
-  </customwidget>
-  <customwidget>
-   <class>NewComputerWidget</class>
-   <extends>QLabel</extends>
-   <header>widgets/NewComputerWidget.h</header>
+   <class>ComputerLayoutView</class>
+   <extends>QGraphicsView</extends>
+   <header>widgets/ComputerLayoutView.h</header>
   </customwidget>
  </customwidgets>
  <tabstops>
-  <tabstop>computerSetupView</tabstop>
+  <tabstop>btnAddComputer</tabstop>
+  <tabstop>btnEditComputer</tabstop>
+  <tabstop>btnRemoveComputer</tabstop>
+  <tabstop>computerLayoutView</tabstop>
   <tabstop>listHotkeys</tabstop>
   <tabstop>btnNewHotkey</tabstop>
   <tabstop>btnEditHotkey</tabstop>

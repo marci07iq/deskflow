@@ -9,6 +9,7 @@
 #pragma once
 
 #include "deskflow/ClipboardTypes.h"
+#include "deskflow/MonitorTypes.h"
 
 class IClipboard;
 
@@ -49,6 +50,19 @@ public:
   \c y and the size of the computer in \c width and \c height.
   */
   virtual void getShape(int32_t &x, int32_t &y, int32_t &width, int32_t &height) const = 0;
+
+  //! Get monitors
+  /*!
+  Return the area of every monitor, in the same coordinates as
+  getShape(). Computers that can't tell their monitors apart return
+  their whole shape as a single monitor.
+  */
+  virtual deskflow::MonitorList getMonitors() const
+  {
+    deskflow::MonitorRect shape;
+    getShape(shape.x, shape.y, shape.w, shape.h);
+    return {shape};
+  }
 
   //! Get cursor position
   /*!

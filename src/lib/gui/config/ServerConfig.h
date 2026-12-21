@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "common/Constants.h"
 #include "common/Hotkey.h"
 #include "gui/config/ComputerConfig.h"
 #include "gui/config/ComputerList.h"
@@ -27,7 +26,7 @@ class ServerConfig : public ComputerConfig
   friend QTextStream &operator<<(QTextStream &outStream, const ServerConfig &config);
 
 public:
-  explicit ServerConfig(int columns = kServerGridWidth, int rows = kServerGridHeight);
+  ServerConfig();
   ~ServerConfig() = default;
 
   bool operator==(const ServerConfig &sc) const;
@@ -48,30 +47,29 @@ public:
   bool save(const QString &fileName) const;
   bool computerExists(const QString &computerName) const;
   void save(QFile &file) const;
-  bool isFull() const;
   void commit();
   int numComputers() const;
   QString getServerName() const;
   void updateServerName();
   QString configFile() const;
   bool useExternalConfig() const;
-  void addClient(const QString &clientName);
+
+  //! Add the server if it is missing
+  void ensureServer();
+
+  //! Save the monitors that a running computer has reported
+  /*!
+  Computers are moved if they would overlap otherwise. Returns true if that
+  happened, the configuration has to be saved and applied again in that case.
+  */
+  bool updateMonitors(const QString &name, const deskflow::gui::layout::Monitors &monitors);
 
 private:
   void recall();
-  void setupComputers();
   QSettingsProxy &settings();
   ComputerList &computers()
   {
     return m_computers;
-  }
-  void setComputers(const ComputerList &computers)
-  {
-    m_computers = computers;
-  }
-  void addComputer(const Computer &computer)
-  {
-    m_computers.append(computer);
   }
   void setConfigFile(const QString &configFile) const;
   void setUseExternalConfig(bool useExternalConfig) const;
@@ -79,16 +77,12 @@ private:
   {
     return m_Hotkeys;
   }
-  int adjacentComputerIndex(int idx, int deltaColumn, int deltaRow) const;
-  bool findComputerName(const QString &name, int &index);
-  bool fixNoServer(const QString &name, int &index);
+  void convertGrid(int columns);
 
 private:
   HotkeyList m_Hotkeys;
 
   ComputerList m_computers;
-  int m_columns;
-  int m_rows;
 };
 
 QTextStream &operator<<(QTextStream &outStream, const ServerConfig &config);

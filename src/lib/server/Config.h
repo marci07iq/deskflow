@@ -14,9 +14,11 @@
 #include "deskflow/OptionTypes.h"
 #include "net/NetworkAddress.h"
 #include "server/InputFilter.h"
+#include "server/MonitorLayout.h"
 
 #include <iosfwd>
 #include <map>
+#include <optional>
 #include <set>
 
 namespace deskflow::server {
@@ -136,6 +138,7 @@ private:
   };
   using CellMap = std::map<std::string, Cell, deskflow::string::CaselessCmp>;
   using NameMap = std::map<std::string, std::string, deskflow::string::CaselessCmp>;
+  using PositionMap = std::map<std::string, MonitorLayout::Point, deskflow::string::CaselessCmp>;
 
 public:
   using link_const_iterator = Cell::const_iterator;
@@ -257,6 +260,15 @@ public:
   */
   void setDeskflowAddress(const NetworkAddress &);
 
+  //! Set the position of a computer's monitors
+  /*!
+  Places the monitors of a computer on the plane shared by all computers.
+  \c position is where the point 0,0 of the computer ends up.  Once any
+  computer has a position, links are not used.  Returns false if \c name
+  is unknown.
+  */
+  bool setPosition(const std::string &name, MonitorLayout::Point position);
+
   //! Add a computer option
   /*!
   Adds an option and its value to the named computer.  Replaces the
@@ -335,6 +347,12 @@ public:
   */
   bool hasNeighbor(const std::string &, Direction, float start, float end) const;
 
+  //! Check if computers are placed by position instead of linked
+  bool hasPositions() const;
+
+  //! Get the position of a computer's monitors
+  std::optional<MonitorLayout::Point> getPosition(const std::string &name) const;
+
   //! Get beginning neighbor iterator
   link_const_iterator beginNeighbor(const std::string &) const;
   //! Get ending neighbor iterator
@@ -399,6 +417,7 @@ private:
   void readSectionScreens(ConfigReadContext &);
   void readSectionLinks(ConfigReadContext &);
   void readSectionAliases(ConfigReadContext &);
+  void readSectionLayout(ConfigReadContext &);
 
   InputFilter::Condition *
   parseCondition(const ConfigReadContext &, const std::string &condition, const std::vector<std::string> &args);
@@ -412,6 +431,7 @@ private:
 private:
   CellMap m_map;
   NameMap m_nameToCanonicalName;
+  PositionMap m_positions;
   NetworkAddress m_deskflowAddress;
   ScreenOptions m_globalOptions;
   InputFilter m_inputFilter;

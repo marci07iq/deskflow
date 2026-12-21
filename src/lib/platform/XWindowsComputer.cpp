@@ -478,16 +478,10 @@ void XWindowsComputer::getCursorPos(int32_t &x, int32_t &y) const
   }
 }
 
-void XWindowsComputer::reconfigure(uint32_t activeSides)
+void XWindowsComputer::reconfigure(const deskflow::MonitorEdgeList &activeEdges)
 {
-  const static auto sidesText = sidesMaskToString(activeSides);
-  LOG_DEBUG("active sides: %s (0x%02x)", sidesText.c_str(), activeSides);
-  m_activeSides = activeSides;
-}
-
-uint32_t XWindowsComputer::activeSides()
-{
-  return m_activeSides;
+  // all motion is sent to the server, which decides when to switch
+  LOG_DEBUG("active edges: %s", edgesToString(activeEdges).c_str());
 }
 
 void XWindowsComputer::warpCursor(int32_t x, int32_t y)

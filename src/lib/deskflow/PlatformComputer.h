@@ -29,8 +29,7 @@ public:
   void getCursorPos(int32_t &x, int32_t &y) const override = 0;
 
   // IPrimaryComputer overrides
-  void reconfigure(uint32_t activeSides) override = 0;
-  uint32_t activeSides() override = 0;
+  void reconfigure(const deskflow::MonitorEdgeList &activeEdges) override = 0;
   void warpCursor(int32_t x, int32_t y) override = 0;
   uint32_t registerHotKey(KeyID key, KeyModifierMask mask) override = 0;
   void unregisterHotKey(uint32_t id) override = 0;
@@ -99,7 +98,7 @@ protected:
   /*!
   Converts a sides mask (e.g. LeftMask | RightMask) to a string representation (e.g. "LR").
    */
-  static std::string sidesMaskToString(uint32_t sides);
+  static std::string edgesToString(const deskflow::MonitorEdgeList &edges);
 
   // Delta for a "click"
   static const auto s_scrollDelta = 120;

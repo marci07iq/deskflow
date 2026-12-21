@@ -166,6 +166,7 @@ This table lists all protocol messages in alphabetical order. For a typical sequ
 | [**DKUP**](@ref kMsgDKeyUp1_0) | @ref kMsgDKeyUp1_0 | Data | Server→Client | Key up (legacy) | [MsgSize](#constraint-protocol-max-message-length), [KeyMap](#constraint-keymap) | 1.0 |
 | [**DMDN**](@ref kMsgDMouseDown) | @ref kMsgDMouseDown | Data | Server→Client | Mouse down | [MsgSize](#constraint-protocol-max-message-length) | 1.0+ |
 | [**DMMV**](@ref kMsgDMouseMove) | @ref kMsgDMouseMove | Data | Server→Client | Mouse move (absolute) | [MsgSize](#constraint-protocol-max-message-length) | 1.0+ |
+| [**DMON**](@ref kMsgDMonitors) | @ref kMsgDMonitors | Data | Client→Server | Monitor arrangement | [MsgSize](#constraint-protocol-max-message-length), [ListSize](#constraint-max-list) | 1.9+ |
 | [**DMRM**](@ref kMsgDMouseRelMove) | @ref kMsgDMouseRelMove | Data | Server→Client | Mouse move (relative) | [MsgSize](#constraint-protocol-max-message-length) | 1.2+ |
 | [**DMUP**](@ref kMsgDMouseUp) | @ref kMsgDMouseUp | Data | Server→Client | Mouse up | [MsgSize](#constraint-protocol-max-message-length) | 1.0+ |
 | [**DMWM**](@ref kMsgDMouseWheel) | @ref kMsgDMouseWheel | Data | Server→Client | Mouse wheel | [MsgSize](#constraint-protocol-max-message-length) | 1.3+ |
@@ -188,7 +189,7 @@ This table lists all protocol messages in alphabetical order. For a typical sequ
 
 A typical control flow is as follows:
 1.  **Handshake**: The server and client exchange `Hello` and `HelloBack` messages to agree on a protocol version.
-2.  **Information Exchange**: The server requests client information with `QINF`, and the client responds with `DINF`.
+2.  **Information Exchange**: The server requests client information with `QINF`, and the client responds with `DINF`. Since version 1.9 the client sends `DMON` before every `DINF`.
 3.  **Options**: The server sends `DSOP` to configure client options.
 4.  **Keep-Alive**: The server and client periodically exchange `CALV` messages to maintain the connection.
 5.  **Computer Entry**: The server sends `CINN` to grant control to the client.
@@ -292,6 +293,7 @@ A modifier (modifier mask) represents the state of modifier keys (like Shift, Co
 | **1.6** | Jan 2014 | Synergy | Clipboard streaming | 1.6+ |
 | **1.7** | Sep 2021 | Synergy | Secure input notifications | 1.7+ |
 | **1.8** | Nov 2021 | Synergy | Language synchronization | 1.8+ |
+| **1.9** | Unreleased | Deskflow | Monitor arrangement (@ref kMsgDMonitors) | 1.9+ |
 
 ### Version Migration Guide
 
@@ -370,13 +372,16 @@ Client                                 Server
   |                                      | TCP connection established
   |                                      |
   | ◄─────────────────────────────────── |
-  | "Deskflow" + version (1.8)           | Hello message
+  | "Deskflow" + version (1.9)           | Hello message
   |                                      |
   | "Deskflow" + version + name          |
   | ───────────────────────────────────► | HelloBack message
   |                                      |
   | ◄─────────────────────────────────── |
   | "QINF"                               | Query computer info
+  |                                      |
+  | "DMON" + monitors (1.9)              |
+  | ───────────────────────────────────► | Report monitors
   |                                      |
   | "DINF" + computer dimensions         |
   | ───────────────────────────────────► | Report computer info

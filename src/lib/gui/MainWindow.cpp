@@ -286,6 +286,7 @@ void MainWindow::connectSlots()
   connect(&m_coreProcess, &CoreProcess::retryIn, this, &MainWindow::updateTimeoutDelay);
   connect(&m_coreProcess, &CoreProcess::peerFingerprint, this, &MainWindow::handlePeerFingerprint);
   connect(&m_coreProcess, &CoreProcess::missingKeyboardLayouts, this, &MainWindow::handleMissingKeyboardLayouts);
+  connect(&m_coreProcess, &CoreProcess::computerMonitors, this, &MainWindow::handleComputerMonitors);
 
   connect(ui->btnToggleCore, &QPushButton::clicked, m_actionStartCore, &QAction::trigger, Qt::UniqueConnection);
 
@@ -800,7 +801,7 @@ void MainWindow::handleUnrecognisedClient(const QString &clientName)
   if (Settings::value(Settings::Server::ExternalConfig).toBool())
     return;
 
-  if (m_serverConfig.isFull() || m_serverConfig.computerExists(clientName))
+  if (m_serverConfig.computerExists(clientName))
     return;
 
   m_newClientPromptShowing = true;
@@ -838,6 +839,19 @@ void MainWindow::handleConnectionRefused(deskflow::core::ConnectionRefusal reaso
   );
 
   m_clientErrorVisible = false;
+}
+
+void MainWindow::handleComputerMonitors(const QString &computer, const QString &monitors)
+{
+  const auto rects = deskflow::gui::layout::parseMonitors(monitors);
+  if (rects.isEmpty() || !m_serverConfig.updateMonitors(computer, rects))
+    return;
+
+  // monitors would overlap, the server has to know about the new positions
+  qInfo("moved computers to make space for the monitors of %s", qPrintable(computer));
+  m_serverConfig.commit();
+  if (!m_serverConfig.useExternalConfig() && m_coreProcess.isStarted())
+    m_coreProcess.restart();
 }
 
 void MainWindow::handleMissingKeyboardLayouts(const QString &layouts)

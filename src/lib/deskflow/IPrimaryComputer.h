@@ -9,6 +9,7 @@
 #pragma once
 
 #include "deskflow/KeyTypes.h"
+#include "deskflow/MonitorTypes.h"
 #include "deskflow/MouseTypes.h"
 
 //! Primary computer interface
@@ -81,18 +82,12 @@ public:
 
   //! Update configuration
   /*!
-  This is called when the configuration has changed.  \c activeSides
-  is a bitmask of DirectionMask indicating which sides of the
-  primary computer are linked to clients.  Override to handle the
+  This is called when the configuration, the connected clients or the
+  arrangement of monitors has changed.  \c activeEdges are the parts of
+  the primary computer's edges that lead to clients.  Override to handle the
   possible change in jump zones.
   */
-  virtual void reconfigure(uint32_t activeSides) = 0;
-
-  /**
-   * @brief activeSides
-   * @return a bitmask of DirectionMask indicating which sides of the primary computer are linked to clients
-   */
-  virtual uint32_t activeSides() = 0;
+  virtual void reconfigure(const deskflow::MonitorEdgeList &activeEdges) = 0;
 
   //! Warp cursor
   /*!

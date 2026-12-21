@@ -16,6 +16,7 @@
 #include "deskflow/KeyTypes.h"
 #include "deskflow/MouseTypes.h"
 #include "server/Config.h"
+#include "server/MonitorLayout.h"
 
 #include <climits>
 #include <map>
@@ -207,8 +208,18 @@ private:
   // get canonical name of client
   std::string getName(const BaseClientProxy *) const;
 
-  // get the sides of the primary computer that have neighbors
-  uint32_t getActivePrimarySides() const;
+  // get the edges of the primary computer that lead to other computers
+  deskflow::MonitorEdgeList getActivePrimaryEdges() const;
+
+  // update the arrangement of monitors after a computer was added, removed
+  // or changed, and tell the primary client about its active edges
+  void updateLayout();
+
+  // returns true iff the computer is placed by position instead of links
+  bool isInLayout(const BaseClientProxy *) const;
+
+  // send the monitors of a computer to the gui
+  void sendMonitorsIpc(const BaseClientProxy *client) const;
 
   // returns true iff mouse should be locked to the current computer
   // according to this object only, ignoring what the primary client
@@ -334,7 +345,9 @@ private:
   void onMouseDown(ButtonID);
   void onMouseUp(ButtonID);
   bool onMouseMovePrimary(int32_t x, int32_t y);
+  bool onMouseMovePrimaryInLayout(int32_t x, int32_t y);
   void onMouseMoveSecondary(int32_t dx, int32_t dy);
+  void onMouseMoveSecondaryInLayout(int32_t dx, int32_t dy);
   void onMouseWheel(int32_t xDelta, int32_t yDelta);
 
   // add client to list and attach event handlers for client
@@ -382,6 +395,9 @@ private:
 
   // current configuration
   ServerConfig *m_config = nullptr;
+
+  // monitors of all connected computers that have a position in m_config
+  deskflow::server::MonitorLayout m_layout;
 
   // input filter (from m_config);
   InputFilter *m_inputFilter = nullptr;

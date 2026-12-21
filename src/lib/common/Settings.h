@@ -127,7 +127,9 @@ public:
   struct Computer
   {
     inline static const auto Aliases = QStringLiteral("computer_%1/aliases");
+    inline static const auto Monitors = QStringLiteral("computer_%1/monitors");
     inline static const auto Name = QStringLiteral("computer_%1/name");
+    inline static const auto Position = QStringLiteral("computer_%1/position");
     inline static const auto HalfDuplexCapsLock = QStringLiteral("computer_%1/halfDuplexCapsLock");
     inline static const auto HalfDuplexNumLock = QStringLiteral("computer_%1/halfDuplexNumLock");
     inline static const auto HalfDuplexScrollLock = QStringLiteral("computer_%1/halfDuplexScrollLock");

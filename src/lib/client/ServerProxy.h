@@ -66,16 +66,21 @@ protected:
   void keyDown(uint16_t id, uint16_t mask, uint16_t button, const std::string &lang);
   void keyRepeat(uint16_t id, uint16_t mask, uint16_t count, uint16_t button, const std::string &lang);
 
+  virtual void sendInfo(const ClientInfo &);
+
   deskflow::IStream *getStream() const
   {
     return m_stream;
   }
 
+  const Client *getClient() const
+  {
+    return m_client;
+  }
+
 private:
   // if compressing mouse motion then send the last motion now
   void flushCompressedMouse();
-
-  void sendInfo(const ClientInfo &);
 
   void resetKeepAliveAlarm();
   void setKeepAliveRate(double);

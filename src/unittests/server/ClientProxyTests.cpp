@@ -14,7 +14,9 @@
 #include "server/ClientProxy1_6.h"
 #include "server/ClientProxy1_7.h"
 #include "server/ClientProxy1_8.h"
+#include "server/ClientProxy1_9.h"
 
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -53,6 +55,12 @@ public:
     return bytes;
   }
 
+  //! Queue bytes that are returned by read()
+  void feed(const QByteArray &bytes)
+  {
+    m_input.append(bytes);
+  }
+
   void write(const void *buffer, uint32_t n) override
   {
     m_buffer.append(static_cast<const char *>(buffer), n);
@@ -62,9 +70,14 @@ public:
   {
   }
 
-  uint32_t read(void *, uint32_t) override
+  uint32_t read(void *buffer, uint32_t n) override
   {
-    return 0;
+    const auto bytes = m_input.left(n);
+    m_input.remove(0, bytes.size());
+    if (buffer != nullptr) {
+      memcpy(buffer, bytes.constData(), bytes.size());
+    }
+    return static_cast<uint32_t>(bytes.size());
   }
 
   void flush() override
@@ -96,6 +109,7 @@ public:
 
 private:
   QByteArray m_buffer;
+  QByteArray m_input;
 };
 
 std::unique_ptr<ClientProxy> makeProxy(int minor, deskflow::IStream *stream, IEventQueue *events)
@@ -137,6 +151,44 @@ struct ProxyUnderTest
     // drop the query-info and layout-sync messages the constructors send
     stream->take();
   }
+};
+
+//! Gives access to the message parser that runs during the handshake
+template <typename Proxy> class HandshakingProxy : public Proxy
+{
+public:
+  using Proxy::Proxy;
+
+  bool receive(CapturingStream *stream, const char *code, const std::vector<int> &values, bool hasCount)
+  {
+    QByteArray bytes;
+    const auto append = [&bytes](uint32_t value, int size) {
+      for (int shift = (size - 1) * 8; shift >= 0; shift -= 8) {
+        bytes.append(static_cast<char>(value >> shift));
+      }
+    };
+    if (hasCount) {
+      append(static_cast<uint32_t>(values.size()), 4);
+    }
+    for (const auto value : values) {
+      append(static_cast<uint32_t>(value), hasCount ? 4 : 2);
+    }
+    stream->feed(bytes);
+    return this->parseHandshakeMessage(reinterpret_cast<const uint8_t *>(code));
+  }
+
+  //! Receive a shape with the cursor in its top left corner
+  bool receiveShape(CapturingStream *stream, int x, int y, int w, int h)
+  {
+    return receive(stream, "DINF", {x, y, w, h, 0, x, y}, false);
+  }
+};
+
+template <typename Proxy> struct MonitorsUnderTest
+{
+  MockEventQueue events;
+  CapturingStream *stream = new CapturingStream;
+  HandshakingProxy<Proxy> proxy{"client", stream, reinterpret_cast<Server *>(0x1), &events};
 };
 
 const KeyID kKey = 0x61;
@@ -220,6 +272,44 @@ void ClientProxyTests::keyUp()
   ProxyUnderTest test(minor);
   test.proxy->keyUp(kKey, kMask, kButton);
   QCOMPARE(test.stream->take(), expected);
+}
+
+void ClientProxyTests::monitors_olderClient_usesShape()
+{
+  MonitorsUnderTest<ClientProxy1_8> test;
+  QVERIFY(test.proxy.receiveShape(test.stream, -100, 20, 1920, 1080));
+  QCOMPARE(test.proxy.getMonitors(), (deskflow::MonitorList{{-100, 20, 1920, 1080}}));
+}
+
+void ClientProxyTests::monitors_received()
+{
+  MonitorsUnderTest<ClientProxy1_9> test;
+  QVERIFY(test.proxy.receive(test.stream, "DMON", {-1920, 0, 1920, 1080, 0, -120, 1920, 1200}, true));
+  QVERIFY(test.proxy.receiveShape(test.stream, -1920, -120, 3840, 1200));
+
+  const deskflow::MonitorList expected = {{-1920, 0, 1920, 1080}, {0, -120, 1920, 1200}};
+  QCOMPARE(test.proxy.getMonitors(), expected);
+}
+
+void ClientProxyTests::monitors_malformed_usesShape_data()
+{
+  QTest::addColumn<QList<int>>("values");
+  QTest::newRow("none") << QList<int>{};
+  QTest::newRow("incomplete") << QList<int>{0, 0, 1920, 1080, 1920};
+  QTest::newRow("no width") << QList<int>{0, 0, 0, 1080};
+  QTest::newRow("negative height") << QList<int>{0, 0, 1920, -1080};
+  QTest::newRow("far away") << QList<int>{2000000000, 0, 1920, 1080};
+  QTest::newRow("too many") << QList<int>(4 * 65, 1);
+}
+
+void ClientProxyTests::monitors_malformed_usesShape()
+{
+  QFETCH(QList<int>, values);
+
+  MonitorsUnderTest<ClientProxy1_9> test;
+  QVERIFY(test.proxy.receive(test.stream, "DMON", {values.begin(), values.end()}, true));
+  QVERIFY(test.proxy.receiveShape(test.stream, 0, 0, 800, 600));
+  QCOMPARE(test.proxy.getMonitors(), (deskflow::MonitorList{{0, 0, 800, 600}}));
 }
 
 QTEST_MAIN(ClientProxyTests)

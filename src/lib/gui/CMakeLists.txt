@@ -15,8 +15,6 @@ endif()
 
 add_library(${target} STATIC
   ${platform_sources}
-  ComputerSetupModel.cpp
-  ComputerSetupModel.h
   Diagnostic.cpp
   Diagnostic.h
   FileTail.cpp
@@ -34,6 +32,8 @@ add_library(${target} STATIC
   VersionChecker.cpp
   VersionChecker.h
   config/ComputerConfig.h
+  config/ComputerLayout.cpp
+  config/ComputerLayout.h
   config/Computer.cpp
   config/Computer.h
   config/ComputerList.cpp
@@ -95,8 +95,8 @@ add_library(${target} STATIC
   validators/ValidationError.h
   validators/IpAddressValidator.cpp
   validators/IpAddressValidator.h
-  widgets/ComputerSetupView.cpp
-  widgets/ComputerSetupView.h
+  widgets/ComputerLayoutView.cpp
+  widgets/ComputerLayoutView.h
   widgets/FingerprintPreview.cpp
   widgets/FingerprintPreview.h
   widgets/KeySequenceWidget.cpp
@@ -105,10 +105,6 @@ add_library(${target} STATIC
   widgets/LogDock.h
   widgets/LogWidget.h
   widgets/LogWidget.cpp
-  widgets/NewComputerWidget.cpp
-  widgets/NewComputerWidget.h
-  widgets/RemoveComputerWidget.cpp
-  widgets/RemoveComputerWidget.h
   widgets/SearchWidget.h
   widgets/SearchWidget.cpp
   widgets/StatusBar.cpp

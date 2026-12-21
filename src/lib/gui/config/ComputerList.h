@@ -10,33 +10,26 @@
 
 class ComputerList : public QList<Computer>
 {
-  int m_width = 5;
-
 public:
-  explicit ComputerList(int width = 5);
+  using QList<Computer>::QList;
 
-  /**
-   * @brief addComputerByPriority adds a new computer according to the following
-   * priority: 1.left side of the server 2.right side of the server 3.top 4.down
-   * 5.top left-hand diagonally
-   * 6.top right-hand diagonally
-   * 7.bottom right-hand diagonally
-   * 8.bottom left-hand diagonally
-   * 9.In case all places from the list have already booked, place in any spare
-   * place
-   * @param newComputer
-   */
-  void addComputerByPriority(const Computer &newComputer);
+  //! Add a computer next to the server, or beside all others if there is no space left
+  void addNextToServer(Computer computer);
 
-  /**
-   * @brief addComputerToFirstEmpty adds computer into the first empty place
-   * @param newComputer
-   */
-  void addComputerToFirstEmpty(const Computer &newComputer);
+  //! Move all computers together so that the server is at the origin
+  void alignToServer();
 
-  /**
-   * @brief Returns true if computers are equal
-   * @param sc
-   */
-  bool operator==(const ComputerList &sc) const;
+  //! Move computers that overlap others
+  /*!
+  The server is never moved. If the monitors of just one other computer have
+  changed then pass its name, so that it makes way for the rest. Returns true
+  if any computer was moved.
+  */
+  bool separate(const QString &changed = {});
+
+  //! Get the monitors of every computer except the given one, on the shared plane
+  deskflow::gui::layout::Monitors otherMonitors(const QString &name) const;
+
+private:
+  const Computer *server() const;
 };

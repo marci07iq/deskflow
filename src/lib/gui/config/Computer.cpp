@@ -8,7 +8,11 @@
 
 #include "Computer.h"
 #include "config/ComputerConfig.h"
+#include <common/PlatformInfo.h>
 #include <common/Settings.h>
+
+#include <QGuiApplication>
+#include <QScreen>
 
 using enum KeyboardModifier;
 using enum ComputerConfig::SwitchCorner;
@@ -51,6 +55,39 @@ void Computer::loadSettings(QSettingsProxy &settings)
   m_Fixes[static_cast<int>(XTest)] = Settings::value(Settings::Computer::XtestIsXineramaUnaware.arg(name)).toBool();
 
   m_Aliases = Settings::value(Settings::Computer::Aliases.arg(name)).toStringList();
+
+  if (const auto position = Settings::value(Settings::Computer::Position.arg(name)); position.isValid())
+    setPosition(position.toPoint());
+}
+
+deskflow::gui::layout::Monitors Computer::monitors() const
+{
+  namespace layout = deskflow::gui::layout;
+  auto monitors = layout::parseMonitors(Settings::value(Settings::Computer::Monitors.arg(name())).toString());
+  if (monitors.isEmpty() && isServer()) {
+    // the server is this computer
+    const auto screens = QGuiApplication::screens();
+    for (const auto *screen : screens) {
+      auto rect = screen->geometry();
+      if (deskflow::platform::isWindows()) {
+        // only the size is scaled on Windows
+        rect.setSize(rect.size() * screen->devicePixelRatio());
+      }
+      monitors.append(rect);
+    }
+  }
+  return monitors.isEmpty() ? layout::placeholderMonitors() : monitors;
+}
+
+bool Computer::hasKnownMonitors() const
+{
+  const auto monitors = Settings::value(Settings::Computer::Monitors.arg(name())).toString();
+  return isServer() || !deskflow::gui::layout::parseMonitors(monitors).isEmpty();
+}
+
+void Computer::setKnownMonitors(const deskflow::gui::layout::Monitors &monitors) const
+{
+  Settings::setValue(Settings::Computer::Monitors.arg(name()), deskflow::gui::layout::formatMonitors(monitors));
 }
 
 void Computer::saveSettings(QSettingsProxy &settings) const
@@ -63,6 +100,8 @@ void Computer::saveSettings(QSettingsProxy &settings) const
 
   Settings::setValue(Settings::Computer::Name.arg(computerName), computerName);
   Settings::setValue(Settings::Computer::Aliases.arg(computerName), m_Aliases);
+  if (m_hasPosition)
+    Settings::setValue(Settings::Computer::Position.arg(computerName), m_position);
   Settings::setValue(Settings::Computer::HalfDuplexCapsLock.arg(computerName), m_Fixes[static_cast<int>(CapsLock)]);
   Settings::setValue(Settings::Computer::HalfDuplexNumLock.arg(computerName), m_Fixes[static_cast<int>(NumLock)]);
   Settings::setValue(Settings::Computer::HalfDuplexScrollLock.arg(computerName), m_Fixes[static_cast<int>(ScrollLock)]);
@@ -116,5 +155,5 @@ bool Computer::operator==(const Computer &computer) const
 {
   return m_Name == computer.m_Name && m_Aliases == computer.m_Aliases && m_Modifiers == computer.m_Modifiers &&
          m_SwitchCorners == computer.m_SwitchCorners && m_SwitchCornerSize == computer.m_SwitchCornerSize &&
-         m_Fixes == computer.m_Fixes && m_Swapped == computer.m_Swapped && m_isServer == computer.m_isServer;
+         m_Fixes == computer.m_Fixes && m_position == computer.m_position && m_isServer == computer.m_isServer;
 }

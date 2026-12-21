@@ -20,9 +20,9 @@ PrimaryClient::PrimaryClient(const std::string &name, deskflow::Computer *comput
   // do nothing
 }
 
-void PrimaryClient::reconfigure(uint32_t activeSides)
+void PrimaryClient::reconfigure(const deskflow::MonitorEdgeList &activeEdges)
 {
-  m_computer->reconfigure(activeSides);
+  m_computer->reconfigure(activeEdges);
 }
 
 uint32_t PrimaryClient::registerHotKey(KeyID key, KeyModifierMask mask)
@@ -82,6 +82,11 @@ bool PrimaryClient::getClipboard(ClipboardID id, IClipboard *clipboard) const
 void PrimaryClient::getShape(int32_t &x, int32_t &y, int32_t &width, int32_t &height) const
 {
   m_computer->getShape(x, y, width, height);
+}
+
+deskflow::MonitorList PrimaryClient::getMonitors() const
+{
+  return m_computer->getMonitors();
 }
 
 void PrimaryClient::getCursorPos(int32_t &x, int32_t &y) const

@@ -8,6 +8,7 @@
 
 #include "deskflow/PlatformComputer.h"
 #include "base/DirectionTypes.h"
+#include "base/String.h"
 #include "deskflow/App.h"
 
 PlatformComputer::PlatformComputer(IEventQueue *events) : IPlatformComputer(events)
@@ -88,21 +89,37 @@ void PlatformComputer::clearStaleModifiers()
   getKeyState()->clearStaleModifiers();
 }
 
-std::string PlatformComputer::sidesMaskToString(uint32_t sides)
+std::string PlatformComputer::edgesToString(const deskflow::MonitorEdgeList &edges)
 {
-  using enum DirectionMask;
-  std::string sidesText;
-  if ((sides & static_cast<int>(LeftMask)) != 0) {
-    sidesText += "L";
+  if (edges.empty()) {
+    return "none";
   }
-  if ((sides & static_cast<int>(RightMask)) != 0) {
-    sidesText += "R";
+
+  std::string text;
+  for (const auto &edge : edges) {
+    if (!text.empty()) {
+      text += ", ";
+    }
+    switch (edge.side) {
+      using enum Direction;
+    case Left:
+      text += "left";
+      break;
+    case Right:
+      text += "right";
+      break;
+    case Top:
+      text += "top";
+      break;
+    case Bottom:
+      text += "bottom";
+      break;
+    default:
+      text += "unknown";
+      break;
+    }
+    const auto &[x, y, w, h] = edge.monitor;
+    text += deskflow::string::sprintf(" %d-%d of %dx%d@%d,%d", edge.start, edge.end, w, h, x, y);
   }
-  if ((sides & static_cast<int>(TopMask)) != 0) {
-    sidesText += "T";
-  }
-  if ((sides & static_cast<int>(BottomMask)) != 0) {
-    sidesText += "B";
-  }
-  return sidesText;
+  return text;
 }

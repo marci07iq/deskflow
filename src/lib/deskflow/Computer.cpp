@@ -192,10 +192,10 @@ bool Computer::leave()
   return true;
 }
 
-void Computer::reconfigure(uint32_t activeSides)
+void Computer::reconfigure(const MonitorEdgeList &activeEdges)
 {
   assert(m_isPrimary);
-  m_computer->reconfigure(activeSides);
+  m_computer->reconfigure(activeEdges);
 }
 
 void Computer::warpCursor(int32_t x, int32_t y)
@@ -402,6 +402,11 @@ bool Computer::getClipboard(ClipboardID id, IClipboard *clipboard) const
 void Computer::getShape(int32_t &x, int32_t &y, int32_t &w, int32_t &h) const
 {
   m_computer->getShape(x, y, w, h);
+}
+
+MonitorList Computer::getMonitors() const
+{
+  return m_computer->getMonitors();
 }
 
 void Computer::getCursorPos(int32_t &x, int32_t &y) const

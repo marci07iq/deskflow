@@ -254,16 +254,10 @@ void OSXComputer::getCursorPos(int32_t &x, int32_t &y) const
   CFRelease(event);
 }
 
-void OSXComputer::reconfigure(uint32_t activeSides)
+void OSXComputer::reconfigure(const deskflow::MonitorEdgeList &activeEdges)
 {
-  const static auto sidesText = sidesMaskToString(activeSides);
-  LOG_DEBUG("active sides: %s (0x%02x)", sidesText.c_str(), activeSides);
-  m_activeSides = activeSides;
-}
-
-uint32_t OSXComputer::activeSides()
-{
-  return m_activeSides;
+  // all motion is sent to the server, which decides when to switch
+  LOG_DEBUG("active edges: %s", edgesToString(activeEdges).c_str());
 }
 
 void OSXComputer::warpCursor(int32_t x, int32_t y)

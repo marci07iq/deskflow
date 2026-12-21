@@ -7,104 +7,88 @@
 
 #include "ComputerList.h"
 
-#include <array>
+#include <algorithm>
 
-namespace {
+namespace layout = deskflow::gui::layout;
 
-/**
- * @brief getNeightborIndexes returns indexes for server neighbors
- * @param serverIndex server index
- * @param width of the grid
- * @param size of the grid
- * @return indexes for server neighbors
- */
-std::array<int, 8> getNeighborsIndexes(int serverIndex, int width, int size)
+const Computer *ComputerList::server() const
 {
-  const int UNSET = -1;
-  const int LEFT = 0;
-  const int RIGHT = 1;
-  const int TOP = 2;
-  const int BOTTOM = 3;
-  const int TOP_LEFT = 4;
-  const int TOP_RIGHT = 5;
-  const int BOTTOM_RIGHT = 6;
-  const int BOTTOM_LEFT = 7;
-
-  std::array<int, 8> indexes = {UNSET};
-
-  if (serverIndex >= 0 && serverIndex < size) {
-    indexes[LEFT] = (serverIndex - 1) % width != width - 1 ? (serverIndex - 1) : UNSET;
-    indexes[RIGHT] = (serverIndex + 1) % width != 0 ? (serverIndex + 1) : UNSET;
-    indexes[TOP] = (serverIndex - width) >= 0 ? (serverIndex - width) : UNSET;
-    indexes[BOTTOM] = (serverIndex + width) < size ? (serverIndex + width) : UNSET;
-    indexes[TOP_LEFT] = (indexes[TOP] != UNSET && indexes[LEFT] != UNSET) ? indexes[TOP] - 1 : UNSET;
-    indexes[TOP_RIGHT] = (indexes[TOP] != UNSET && indexes[RIGHT] != UNSET) ? indexes[TOP] + 1 : UNSET;
-    indexes[BOTTOM_RIGHT] = (indexes[BOTTOM] != UNSET && indexes[RIGHT] != UNSET) ? indexes[BOTTOM] + 1 : UNSET;
-    indexes[BOTTOM_LEFT] = (indexes[BOTTOM] != UNSET && indexes[LEFT] != UNSET) ? indexes[BOTTOM] - 1 : UNSET;
-  }
-
-  return indexes;
+  const auto it = std::ranges::find_if(*this, &Computer::isServer);
+  return it == end() ? nullptr : &*it;
 }
 
-/**
- * @brief getServerIndex finds server and returns it's index
- * @param computers list to find server
- * @return server index
- */
-int getServerIndex(const ComputerList &computers)
+layout::Monitors ComputerList::otherMonitors(const QString &name) const
 {
-  int serverIndex = -1;
+  layout::Monitors monitors;
+  for (const auto &computer : *this) {
+    if (computer.name() != name) {
+      monitors += layout::translated(computer.monitors(), computer.position());
+    }
+  }
+  return monitors;
+}
 
-  for (int i = 0; i < computers.size(); ++i) {
-    if (computers[i].isServer()) {
-      serverIndex = i;
-      break;
+void ComputerList::addNextToServer(Computer computer)
+{
+  const auto monitors = computer.monitors();
+  const auto own = layout::boundingRect(monitors);
+  const auto others = otherMonitors({});
+  const auto *next = server();
+  const auto rect = next ? layout::boundingRect(layout::translated(next->monitors(), next->position()))
+                         : layout::boundingRect(others);
+
+  // left, right, above and below
+  for (const auto corner :
+       {QPoint(rect.x() - own.width(), rect.y()), QPoint(rect.x() + rect.width(), rect.y()),
+        QPoint(rect.x(), rect.y() - own.height()), QPoint(rect.x(), rect.y() + rect.height())}) {
+    const auto position = corner - own.topLeft();
+    if (!layout::overlaps(layout::translated(monitors, position), others)) {
+      computer.setPosition(position);
+      append(computer);
+      return;
     }
   }
 
-  return serverIndex;
+  const auto all = layout::boundingRect(others);
+  computer.setPosition(QPoint(all.x() + all.width(), rect.y()) - own.topLeft());
+  append(computer);
 }
 
-} // namespace
-
-ComputerList::ComputerList(int width) : QList<Computer>(), m_width(width)
+void ComputerList::alignToServer()
 {
+  const auto *origin = server();
+  if (!origin) {
+    return;
+  }
+  const auto offset = origin->position();
+  for (auto &computer : *this) {
+    computer.setPosition(computer.position() - offset);
+  }
 }
 
-void ComputerList::addComputerByPriority(const Computer &newComputer)
+bool ComputerList::separate(const QString &changed)
 {
-  int serverIndex = getServerIndex(*this);
-  auto indexes = getNeighborsIndexes(serverIndex, m_width, static_cast<int>(size()));
-
-  bool isAdded = false;
-  for (const auto &index : indexes) {
-    if (index >= 0 && index < size()) {
-      auto &computer = operator[](index);
-      if (computer.isNull()) {
-        computer = newComputer;
-        isAdded = true;
-        break;
-      }
+  QList<Computer *> computers;
+  for (auto &computer : *this) {
+    computers.append(&computer);
+  }
+  std::ranges::stable_sort(computers, {}, [&changed](const Computer *computer) {
+    if (computer->isServer()) {
+      return 0;
     }
-  }
+    return computer->name() == changed ? 2 : 1;
+  });
 
-  if (!isAdded) {
-    addComputerToFirstEmpty(newComputer);
-  }
-}
-
-void ComputerList::addComputerToFirstEmpty(const Computer &newComputer)
-{
-  for (int i = 0; i < size(); ++i) {
-    auto &computer = operator[](i);
-    if (computer.isNull()) {
-      computer = newComputer;
-      break;
+  bool hasMoved = false;
+  layout::Monitors placed;
+  for (auto *computer : std::as_const(computers)) {
+    auto monitors = layout::translated(computer->monitors(), computer->position());
+    if (const auto offset = layout::separationOffset(monitors, placed); !offset.isNull()) {
+      computer->setPosition(computer->position() + offset);
+      monitors = layout::translated(monitors, offset);
+      hasMoved = true;
     }
+    placed += monitors;
   }
-}
-
-bool ComputerList::operator==(const ComputerList &sc) const
-{
-  return m_width == sc.m_width && QList::operator==(sc);
+  return hasMoved;
 }

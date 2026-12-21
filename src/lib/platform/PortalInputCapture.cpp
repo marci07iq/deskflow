@@ -14,14 +14,13 @@
 #include "common/Settings.h"
 #include "deskflow/ClipboardTypes.h"
 #include "platform/EiClipboard.h"
+#include "platform/PointerBarriers.h"
 
 #ifdef HAVE_LIBPORTAL_CLIPBOARD
 #include "platform/PortalClipboard.h"
 #endif
 
 #include <algorithm>
-#include <cmath>
-#include <limits>
 #include <poll.h>
 #include <sys/socket.h> // for EIS fd hack, remove
 #include <sys/un.h>     // for EIS fd hack, remove
@@ -35,138 +34,6 @@
 #include <QtEndian>
 
 namespace deskflow {
-
-const char *PortalInputCapture::barrierSideName(BarrierSide side)
-{
-  using enum BarrierSide;
-
-  switch (side) {
-  case Left:
-    return "left";
-  case Right:
-    return "right";
-  case Top:
-    return "top";
-  case Bottom:
-    return "bottom";
-  }
-
-  return "unknown";
-}
-
-int PortalInputCapture::scaleCoordinateBetweenRanges(
-    double value, int sourceMin, int sourceMax, int destinationMin, int destinationMax
-)
-{
-  if (sourceMax <= sourceMin || destinationMax <= destinationMin) {
-    return destinationMin;
-  }
-
-  const auto clamped = std::clamp(value, static_cast<double>(sourceMin), static_cast<double>(sourceMax));
-  const auto fraction = (clamped - sourceMin) / (sourceMax - sourceMin);
-  const auto mapped = static_cast<int>(std::lround(destinationMin + fraction * (destinationMax - destinationMin)));
-  return std::clamp(mapped, destinationMin, destinationMax);
-}
-
-bool PortalInputCapture::getPortalBounds(Bounds &bounds) const
-{
-  if (m_barrierInfo.empty()) {
-    return false;
-  }
-
-  bounds.left = std::numeric_limits<gint>::max();
-  bounds.top = std::numeric_limits<gint>::max();
-  bounds.right = std::numeric_limits<gint>::min();
-  bounds.bottom = std::numeric_limits<gint>::min();
-
-  for (const auto &info : m_barrierInfo) {
-    bounds.left = std::min(bounds.left, info.x);
-    bounds.top = std::min(bounds.top, info.y);
-    bounds.right = std::max(bounds.right, info.x + static_cast<gint>(info.width) - 1);
-    bounds.bottom = std::max(bounds.bottom, info.y + static_cast<gint>(info.height) - 1);
-  }
-
-  return true;
-}
-
-bool PortalInputCapture::getClosestReleaseBarrier(
-    double x, double y, int computerLeft, int computerTop, int computerRight, int computerBottom,
-    const Bounds &portalBounds, BarrierInfo &barrier
-) const
-{
-  const auto activeSides = m_computer->activeSides();
-  using enum DirectionMask;
-
-  auto side = BarrierSide::Left;
-  auto sideDistance = std::numeric_limits<double>::max();
-  const auto considerSide = [&side, &sideDistance](BarrierSide candidateSide, double candidateDistance) {
-    if (candidateDistance < sideDistance) {
-      side = candidateSide;
-      sideDistance = candidateDistance;
-    }
-  };
-
-  if (activeSides & static_cast<int>(LeftMask)) {
-    considerSide(BarrierSide::Left, std::abs(x - computerLeft));
-  }
-  if (activeSides & static_cast<int>(RightMask)) {
-    considerSide(BarrierSide::Right, std::abs(x - computerRight));
-  }
-  if (activeSides & static_cast<int>(TopMask)) {
-    considerSide(BarrierSide::Top, std::abs(y - computerTop));
-  }
-  if (activeSides & static_cast<int>(BottomMask)) {
-    considerSide(BarrierSide::Bottom, std::abs(y - computerBottom));
-  }
-  if (sideDistance == std::numeric_limits<double>::max()) {
-    return false;
-  }
-
-  const auto portalX =
-      scaleCoordinateBetweenRanges(x, computerLeft, computerRight, portalBounds.left, portalBounds.right);
-  const auto portalY =
-      scaleCoordinateBetweenRanges(y, computerTop, computerBottom, portalBounds.top, portalBounds.bottom);
-
-  auto bestDistance = std::numeric_limits<int>::max();
-  for (const auto &info : m_barrierInfo) {
-    if (info.side != side) {
-      continue;
-    }
-
-    const auto left = info.x;
-    const auto top = info.y;
-    const auto right = info.x + static_cast<gint>(info.width) - 1;
-    const auto bottom = info.y + static_cast<gint>(info.height) - 1;
-    auto distance = 0;
-
-    switch (side) {
-    case BarrierSide::Left:
-    case BarrierSide::Right:
-      if (portalY < top) {
-        distance = top - portalY;
-      } else if (portalY > bottom) {
-        distance = portalY - bottom;
-      }
-      break;
-
-    case BarrierSide::Top:
-    case BarrierSide::Bottom:
-      if (portalX < left) {
-        distance = left - portalX;
-      } else if (portalX > right) {
-        distance = portalX - right;
-      }
-      break;
-    }
-
-    if (distance < bestDistance) {
-      bestDistance = distance;
-      barrier = info;
-    }
-  }
-
-  return bestDistance != std::numeric_limits<int>::max();
-}
 
 PortalInputCapture::PortalInputCapture(EiComputer *computer, IEventQueue *events)
     : m_computer{computer},
@@ -216,10 +83,7 @@ PortalInputCapture::~PortalInputCapture()
     g_object_unref(m_session);
   }
 
-  for (auto b : m_barriers) {
-    g_object_unref(b);
-  }
-  m_barriers.clear();
+  clearBarriers();
   g_object_unref(m_portal);
 
   delete m_clipboard;
@@ -384,183 +248,151 @@ void PortalInputCapture::handleSetPointerBarriers(const GObject *, GAsyncResult 
 {
   g_autoptr(GError) error = nullptr;
 
-  auto failed_list = xdp_input_capture_session_set_pointer_barriers_finish(m_session, res, &error);
-  if (failed_list) {
-    auto it = failed_list;
-    while (it) {
-      guint id;
-      g_object_get(it->data, "id", &id, nullptr);
-      for (auto elem = m_barriers.begin(); elem != m_barriers.end(); elem++) {
-        if (*elem == it->data) {
-          int x1;
-          int x2;
-          int y1;
-          int y2;
-
-          g_object_get(G_OBJECT(*elem), "x1", &x1, "x2", &x2, "y1", &y1, "y2", &y2, nullptr);
-
-          LOG_WARN("failed to apply barrier %d (%d/%d-%d/%d)", id, x1, y1, x2, y2);
-          g_object_unref(*elem);
-          m_barriers.erase(elem);
-          std::erase_if(m_barrierInfo, [id](const auto &info) { return info.id == id; });
-          break;
-        }
-      }
-      it = it->next;
-    }
+  auto failedList = xdp_input_capture_session_set_pointer_barriers_finish(m_session, res, &error);
+  if (error) {
+    LOG_WARN("failed to set pointer barriers: %s", error->message);
   }
-  g_list_free_full(failed_list, g_object_unref);
 
+  for (auto it = failedList; it != nullptr; it = it->next) {
+    const auto barrier = std::ranges::find(m_barriers, it->data);
+    if (barrier == m_barriers.end()) {
+      continue;
+    }
+
+    guint id;
+    int x1;
+    int x2;
+    int y1;
+    int y2;
+    g_object_get(G_OBJECT(*barrier), "id", &id, "x1", &x1, "x2", &x2, "y1", &y1, "y2", &y2, nullptr);
+    LOG_WARN("failed to apply barrier %d (%d/%d-%d/%d)", id, x1, y1, x2, y2);
+
+    g_object_unref(*barrier);
+    m_barriers.erase(barrier);
+
+    // ids start at 1 and follow the order of the requested barriers
+    std::scoped_lock lock{m_mutex};
+    std::erase(m_activeBarriers, m_requestedBarriers.at(id - 1));
+  }
+  g_list_free_full(failedList, g_object_unref);
+
+  m_isSettingBarriers = false;
+  if (m_isUpdatePending) {
+    updateBarriers();
+  }
   enable();
 }
 
-std::pair<int, int>
-PortalInputCapture::mapPortalActivationToComputerPosition(guint barrierId, double rawX, double rawY) const
+void PortalInputCapture::setEdges(const MonitorEdgeList &edges)
 {
-  auto x = static_cast<int>(rawX);
-  auto y = static_cast<int>(rawY);
-
-  const auto it = std::ranges::find_if(m_barrierInfo, [barrierId](const auto &info) { return info.id == barrierId; });
-  if (it == m_barrierInfo.end()) {
-    LOG_DEBUG("activated barrier %u is not in the current pointer barrier set", barrierId);
-    return {x, y};
+  {
+    std::scoped_lock lock{m_mutex};
+    m_edges = edges;
   }
-
-  const auto zoneLeft = it->x;
-  const auto zoneTop = it->y;
-  const auto zoneRight = it->x + static_cast<gint>(it->width) - 1;
-  const auto zoneBottom = it->y + static_cast<gint>(it->height) - 1;
-
-  std::int32_t computerX;
-  std::int32_t computerY;
-  std::int32_t computerW;
-  std::int32_t computerH;
-  m_computer->getShape(computerX, computerY, computerW, computerH);
-
-  if (Bounds portalBounds; getPortalBounds(portalBounds)) {
-    x = scaleCoordinateBetweenRanges(rawX, portalBounds.left, portalBounds.right, computerX, computerX + computerW - 1);
-    y = scaleCoordinateBetweenRanges(rawY, portalBounds.top, portalBounds.bottom, computerY, computerY + computerH - 1);
-  } else {
-    x = std::clamp(x, zoneLeft, zoneRight);
-    y = std::clamp(y, zoneTop, zoneBottom);
-  }
-
-  // The portal reports per-output zones, while Deskflow models the whole computer as one computer.
-  // Use the activated barrier to preserve the intended switch direction in Deskflow's aggregate coordinates.
-  using enum BarrierSide;
-  switch (it->side) {
-  case Left:
-    x = computerX;
-    break;
-  case Right:
-    x = computerX + computerW - 1;
-    break;
-  case Top:
-    y = computerY;
-    break;
-  case Bottom:
-    y = computerY + computerH - 1;
-    break;
-  }
-
-  return {x, y};
+  scheduleUpdate();
 }
 
-std::pair<double, double> PortalInputCapture::mapPortalReleasePosition(double x, double y) const
+void PortalInputCapture::scheduleUpdate()
 {
-  std::int32_t computerX;
-  std::int32_t computerY;
-  std::int32_t computerW;
-  std::int32_t computerH;
-  m_computer->getShape(computerX, computerY, computerW, computerH);
+  g_idle_add(
+      [](gpointer data) -> gboolean {
+        static_cast<PortalInputCapture *>(data)->updateBarriers();
+        return false;
+      },
+      this
+  );
+}
 
-  const auto computerLeft = computerX;
-  const auto computerTop = computerY;
-  const auto computerRight = computerX + computerW - 1;
-  const auto computerBottom = computerY + computerH - 1;
-  const auto jumpZoneSize = m_computer->getJumpZoneSize();
-  Bounds portalBounds;
-  if (!getPortalBounds(portalBounds)) {
-    return {x, y};
-  }
+void PortalInputCapture::clearBarriers()
+{
+  for (auto b : m_barriers)
+    g_object_unref(b);
+  m_barriers.clear();
+}
 
-  auto mappedX = static_cast<std::int32_t>(std::lround(x));
-  auto mappedY = static_cast<std::int32_t>(std::lround(y));
-
-  if (BarrierInfo releaseBarrier; getClosestReleaseBarrier(
-          x, y, computerLeft, computerTop, computerRight, computerBottom, portalBounds, releaseBarrier
-      )) {
-    const Bounds releaseBounds = {
-        releaseBarrier.x, releaseBarrier.y, releaseBarrier.x + static_cast<gint>(releaseBarrier.width) - 1,
-        releaseBarrier.y + static_cast<gint>(releaseBarrier.height) - 1
-    };
-
-    using enum BarrierSide;
-    switch (releaseBarrier.side) {
-    case Left:
-      mappedX = std::min(releaseBounds.left + jumpZoneSize, releaseBounds.right);
-      mappedY = std::clamp(mappedY, releaseBounds.top, releaseBounds.bottom);
-      break;
-    case Right:
-      mappedX = std::max(releaseBounds.right - jumpZoneSize, releaseBounds.left);
-      mappedY = std::clamp(mappedY, releaseBounds.top, releaseBounds.bottom);
-      break;
-    case Top:
-      mappedX = std::clamp(mappedX, releaseBounds.left, releaseBounds.right);
-      mappedY = std::min(releaseBounds.top + jumpZoneSize, releaseBounds.bottom);
-      break;
-    case Bottom:
-      mappedX = std::clamp(mappedX, releaseBounds.left, releaseBounds.right);
-      mappedY = std::max(releaseBounds.bottom - jumpZoneSize, releaseBounds.top);
-      break;
+void PortalInputCapture::updateBarriers()
+{
+  MonitorEdgeList barriers;
+  {
+    std::scoped_lock lock{m_mutex};
+    if (m_zones.empty()) {
+      return; // called again once they are known
     }
+
+    // setting barriers ends the capture, which must not happen while it is in use
+    if (m_isSettingBarriers || m_isActive) {
+      m_isUpdatePending = true;
+      return;
+    }
+    m_isUpdatePending = false;
+
+    if (!m_areBarriersStale && m_edges == m_appliedEdges) {
+      return;
+    }
+    m_appliedEdges = m_edges;
+    barriers = selectPointerBarriers(m_zones, m_edges);
+    if (!m_areBarriersStale && barriers == m_requestedBarriers) {
+      return;
+    }
+    m_activeBarriers = barriers;
+  }
+  m_requestedBarriers = barriers;
+  m_areBarriersStale = false;
+
+  // portals differ in whether setting barriers disables the session, so always do it
+  disable();
+  clearBarriers();
+
+  if (barriers.empty()) {
+    LOG_DEBUG("no pointer barriers needed");
+    return;
   }
 
-  return {mappedX, mappedY};
+  GList *list = nullptr;
+  for (guint id = 1; const auto &barrier : barriers) {
+    addBarrier(id++, barrier);
+    list = g_list_append(list, m_barriers.back());
+  }
+
+  m_isSettingBarriers = true;
+  xdp_input_capture_session_set_pointer_barriers(
+      m_session, list,
+      nullptr, // cancellable
+      [](GObject *obj, GAsyncResult *res, gpointer data) {
+        static_cast<PortalInputCapture *>(data)->handleSetPointerBarriers(obj, res);
+      },
+      this
+  );
 }
 
-void PortalInputCapture::addBarrier(
-    guint id, BarrierSide side, gint zoneX, gint zoneY, guint zoneWidth, guint zoneHeight
-)
+void PortalInputCapture::addBarrier(guint id, const MonitorEdge &edge)
 {
-  gint x1 = 0;
-  gint x2 = 0;
-  gint y1 = 0;
-  gint y2 = 0;
-
-  using enum BarrierSide;
-  switch (side) {
+  // the line just past the monitor is used for the right and bottom sides
+  const auto &zone = edge.monitor;
+  gint x1 = zone.x;
+  gint y1 = zone.y;
+  gint x2 = zone.right() - 1;
+  gint y2 = zone.bottom() - 1;
+  switch (edge.side) {
+    using enum Direction;
   case Left:
-    x1 = zoneX;
-    y1 = zoneY;
-    x2 = zoneX;
-    y2 = zoneY + static_cast<gint>(zoneHeight) - 1;
+    x2 = x1;
     break;
   case Right:
-    x1 = zoneX + static_cast<gint>(zoneWidth);
-    y1 = zoneY;
-    x2 = x1;
-    y2 = zoneY + static_cast<gint>(zoneHeight) - 1;
+    x1 = x2 = zone.right();
     break;
   case Top:
-    x1 = zoneX;
-    y1 = zoneY;
-    x2 = zoneX + static_cast<gint>(zoneWidth) - 1;
-    y2 = zoneY;
-    break;
-  case Bottom:
-    x1 = zoneX;
-    y1 = zoneY + static_cast<gint>(zoneHeight);
-    x2 = zoneX + static_cast<gint>(zoneWidth) - 1;
     y2 = y1;
     break;
+  default:
+    y1 = y2 = zone.bottom();
+    break;
   }
 
-  LOG_DEBUG("barrier (%s) %u at %d,%d-%d,%d", barrierSideName(side), id, x1, y1, x2, y2);
+  LOG_DEBUG("barrier %u at %d,%d-%d,%d", id, x1, y1, x2, y2);
   m_barriers.push_back(XDP_INPUT_CAPTURE_POINTER_BARRIER(
       g_object_new(XDP_TYPE_INPUT_CAPTURE_POINTER_BARRIER, "id", id, "x1", x1, "y1", y1, "x2", x2, "y2", y2, nullptr)
   ));
-  m_barrierInfo.push_back({id, side, zoneX, zoneY, zoneWidth, zoneHeight, x1, y1, x2, y2});
 }
 
 gboolean PortalInputCapture::initSession()
@@ -641,7 +473,8 @@ gboolean PortalInputCapture::initSession()
 
 void PortalInputCapture::enable()
 {
-  if (!m_enabled) {
+  // enabled later if the barriers are still being set, and not at all if there are none
+  if (!m_enabled && !m_isSettingBarriers && !m_barriers.empty()) {
     LOG_DEBUG("enabling the portal input capture session");
     xdp_input_capture_session_enable(m_session);
     m_enabled = true;
@@ -659,19 +492,34 @@ void PortalInputCapture::disable()
 
 void PortalInputCapture::release()
 {
-  LOG_DEBUG("releasing input capture session, id=%d", m_activationId);
-  xdp_input_capture_session_release(m_session, m_activationId);
-  m_isActive = false;
+  const auto activationId = m_activationId.load();
+  LOG_DEBUG("releasing input capture session, id=%d", activationId);
+  xdp_input_capture_session_release(m_session, activationId);
+  handleReleased();
 }
 
 void PortalInputCapture::release(double x, double y)
 {
-  const auto [mappedX, mappedY] = mapPortalReleasePosition(x, y);
+  const auto activationId = m_activationId.load();
+  std::pair<int32_t, int32_t> position;
+  {
+    std::scoped_lock lock{m_mutex};
+    position = avoidPointerBarriers(m_zones, m_activeBarriers, x, y);
+  }
   LOG_DEBUG(
-      "releasing input capture session, id=%d x=%.1f y=%.1f mapped=%.1f,%.1f", m_activationId, x, y, mappedX, mappedY
+      "releasing input capture session, id=%d x=%.1f y=%.1f actual=%d,%d", activationId, x, y, position.first,
+      position.second
   );
-  xdp_input_capture_session_release_at(m_session, m_activationId, mappedX, mappedY);
+  xdp_input_capture_session_release_at(m_session, activationId, position.first, position.second);
+  handleReleased();
+}
+
+void PortalInputCapture::handleReleased()
+{
   m_isActive = false;
+  if (m_isUpdatePending) {
+    scheduleUpdate();
+  }
 }
 
 void PortalInputCapture::handleDisabled(const XdpInputCaptureSession *, const GVariant *)
@@ -682,7 +530,7 @@ void PortalInputCapture::handleDisabled(const XdpInputCaptureSession *, const GV
     return; // Nothing to do
 
   m_enabled = false;
-  m_isActive = false;
+  handleReleased();
 
   // FIXME: need some better heuristics here of when we want to enable again
   // But we don't know *why* we got disabled (and it's doubtfull we ever
@@ -704,26 +552,19 @@ void PortalInputCapture::handleActivated(
 )
 {
   LOG_DEBUG("portal cb activated, id=%d", activationId);
+  m_activationId = activationId;
 
   if (options) {
     gdouble x;
     gdouble y;
     if (g_variant_lookup(options, "cursor_position", "(dd)", &x, &y)) {
-      auto warpX = static_cast<int>(x);
-      auto warpY = static_cast<int>(y);
-
-      guint barrierId = 0;
-
-      if (const bool hasBarrierId = g_variant_lookup(options, "barrier_id", "u", &barrierId);
-          hasBarrierId && barrierId > 0) {
-        auto [mappedX, mappedY] = mapPortalActivationToComputerPosition(barrierId, x, y);
-        warpX = mappedX;
-        warpY = mappedY;
-      } else if (!hasBarrierId) {
-        LOG_DEBUG("portal activation has no barrier id, using raw cursor position");
-      } else {
-        LOG_DEBUG("portal activation barrier id is zero, using raw cursor position");
+      std::pair<int32_t, int32_t> position;
+      {
+        std::scoped_lock lock{m_mutex};
+        position = snapToPointerBarrier(m_zones, m_activeBarriers, x, y);
       }
+      const auto [warpX, warpY] = position;
+      LOG_DEBUG("activated at %.1f,%.1f, using %d,%d", x, y, warpX, warpY);
 
       m_computer->warpCursor(warpX, warpY);
       m_events->addEvent(Event(
@@ -736,7 +577,8 @@ void PortalInputCapture::handleActivated(
   } else {
     LOG_WARN("activation has no options");
   }
-  m_activationId = activationId;
+
+  // set after the event is queued, motion would release the capture otherwise
   m_isActive = true;
 
 #ifdef HAVE_LIBPORTAL_CLIPBOARD
@@ -768,101 +610,42 @@ void PortalInputCapture::handleDeactivated(
 )
 {
   LOG_DEBUG("cb deactivated, id=%i", activationId);
-  m_isActive = false;
+  handleReleased();
 }
 
 void PortalInputCapture::handleZonesChanged(XdpInputCaptureSession *session, const GVariant *)
 {
-  for (auto b : m_barriers)
-    g_object_unref(b);
-  m_barriers.clear();
-  m_barrierInfo.clear();
-
-  const auto activeSides = m_computer->activeSides();
-  using enum DirectionMask;
-
-  auto zones = xdp_input_capture_session_get_zones(session);
-
-  // First pass: compute the bounding box (union) of all input-capture zones.
-  // A pointer barrier must lie on the outer boundary of the combined desktop and
-  // be adjacent to a single monitor edge. A barrier placed on an internal edge
-  // between two adjacent monitors is rejected by the portal ("adjacent to
-  // multiple monitor edges"), and a single rejected barrier fails the whole
-  // barrier set - so on a multi-monitor server input capture never engages.
-  gint unionLeft = 0;
-  gint unionTop = 0;
-  gint unionRight = 0;
-  gint unionBottom = 0;
-  bool boundsInit = false;
-  for (auto z = zones; z != nullptr; z = z->next) {
+  MonitorList zones;
+  for (auto it = xdp_input_capture_session_get_zones(session); it != nullptr; it = it->next) {
     guint w;
     guint h;
     gint x;
     gint y;
-    g_object_get(z->data, "width", &w, "height", &h, "x", &x, "y", &y, nullptr);
-    const gint right = x + static_cast<gint>(w);
-    const gint bottom = y + static_cast<gint>(h);
-    if (!boundsInit) {
-      unionLeft = x;
-      unionTop = y;
-      unionRight = right;
-      unionBottom = bottom;
-      boundsInit = true;
-    } else {
-      unionLeft = std::min(unionLeft, x);
-      unionTop = std::min(unionTop, y);
-      unionRight = std::max(unionRight, right);
-      unionBottom = std::max(unionBottom, bottom);
-    }
-  }
-
-  // Second pass: only add a barrier for a zone edge that is part of the outer
-  // boundary of the union (i.e. not an internal seam between two monitors).
-  guint id = 0;
-  while (zones != nullptr) {
-    guint w;
-    guint h;
-    gint x;
-    gint y;
-    g_object_get(zones->data, "width", &w, "height", &h, "x", &x, "y", &y, nullptr);
-
+    g_object_get(it->data, "width", &w, "height", &h, "x", &x, "y", &y, nullptr);
     LOG_DEBUG("input capture zone, %dx%d@%d,%d", w, h, x, y);
 
-    if ((activeSides & static_cast<int>(LeftMask)) && x == unionLeft) {
-      addBarrier(++id, BarrierSide::Left, x, y, w, h);
+    // mirrored monitors have the same zone
+    const MonitorRect zone = {x, y, static_cast<int32_t>(w), static_cast<int32_t>(h)};
+    if (std::ranges::find(zones, zone) == zones.end()) {
+      zones.push_back(zone);
     }
-
-    if ((activeSides & static_cast<int>(RightMask)) && (x + static_cast<gint>(w)) == unionRight) {
-      addBarrier(++id, BarrierSide::Right, x, y, w, h);
-    }
-
-    if ((activeSides & static_cast<int>(TopMask)) && y == unionTop) {
-      addBarrier(++id, BarrierSide::Top, x, y, w, h);
-    }
-
-    if ((activeSides & static_cast<int>(BottomMask)) && (y + static_cast<gint>(h)) == unionBottom) {
-      addBarrier(++id, BarrierSide::Bottom, x, y, w, h);
-    }
-    zones = zones->next;
+  }
+  if (zones.empty()) {
+    LOG_WARN("no input capture zones found");
   }
 
-  GList *list = nullptr;
-  for (auto const &b : m_barriers) {
-    list = g_list_append(list, b);
+  {
+    std::scoped_lock lock{m_mutex};
+    m_zones = zones;
   }
+  m_events->addEvent(
+      Event(EventTypes::EIZonesChanged, m_computer->getEventTarget(), new EiComputer::ZonesEventData(std::move(zones)))
+  );
 
-  if (list != nullptr) {
-    xdp_input_capture_session_set_pointer_barriers(
-        m_session, list,
-        nullptr, // cancellable
-        [](GObject *obj, GAsyncResult *res, gpointer data) {
-          static_cast<PortalInputCapture *>(data)->handleSetPointerBarriers(obj, res);
-        },
-        this
-    );
-  } else {
-    LOG_WARN("no input capture pointer barriers found");
-  }
+  // the portal has dropped the old barriers, along with any capture
+  m_areBarriersStale = true;
+  m_isActive = false;
+  updateBarriers();
 }
 
 void PortalInputCapture::glibThread(const void *)

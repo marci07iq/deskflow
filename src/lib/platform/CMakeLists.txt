@@ -165,6 +165,8 @@ elseif(UNIX)
     # The Portal sources also require EI.
     if(LIBPORTAL_FOUND)
       list(APPEND PLATFORM_SOURCES
+        PointerBarriers.cpp
+        PointerBarriers.h
         PortalInputCapture.cpp
         PortalInputCapture.h
         PortalRemoteDesktop.cpp

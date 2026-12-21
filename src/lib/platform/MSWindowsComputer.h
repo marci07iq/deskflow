@@ -58,6 +58,7 @@ public:
   void *getEventTarget() const override;
   bool getClipboard(ClipboardID id, IClipboard *) const override;
   void getShape(int32_t &x, int32_t &y, int32_t &width, int32_t &height) const override;
+  deskflow::MonitorList getMonitors() const override;
   void getCursorPos(int32_t &x, int32_t &y) const override;
 
   /**
@@ -81,8 +82,7 @@ public:
   virtual void updateDesktopThread();
 
   // IPrimaryComputer overrides
-  void reconfigure(uint32_t activeSides) override;
-  uint32_t activeSides() override;
+  void reconfigure(const deskflow::MonitorEdgeList &activeEdges) override;
   void warpCursor(int32_t x, int32_t y) override;
   uint32_t registerHotKey(KeyID key, KeyModifierMask mask) override;
   void unregisterHotKey(uint32_t id) override;
@@ -269,6 +269,9 @@ private:
   int32_t m_h = 0;
   int32_t m_xCenter = 0;
   int32_t m_yCenter = 0;
+
+  // every monitor that is part of the desktop
+  deskflow::MonitorList m_monitors;
 
   // true if system appears to have multiple monitors
   bool m_multimon = false;

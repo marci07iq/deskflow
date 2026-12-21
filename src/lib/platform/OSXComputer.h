@@ -61,8 +61,7 @@ public:
   void getCursorPos(int32_t &x, int32_t &y) const override;
 
   // IPrimaryComputer overrides
-  void reconfigure(uint32_t activeSides) override;
-  uint32_t activeSides() override;
+  void reconfigure(const deskflow::MonitorEdgeList &activeEdges) override;
   void warpCursor(int32_t x, int32_t y) override;
   uint32_t registerHotKey(KeyID key, KeyModifierMask mask) override;
   void unregisterHotKey(uint32_t id) override;
@@ -227,7 +226,6 @@ private:
   // the display
   CGDirectDisplayID m_displayID;
 
-  uint32_t m_activeSides = 0;
   // screen shape stuff
   int32_t m_x, m_y;
   int32_t m_w, m_h;

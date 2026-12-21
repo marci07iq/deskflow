@@ -7,7 +7,13 @@
 
 #include "ServerConfigTests.h"
 
+#include "common/Settings.h"
 #include "server/Config.h"
+
+#include <QTemporaryDir>
+
+#include <optional>
+#include <sstream>
 
 class OnlySystemFilter : public InputFilter::Condition
 {
@@ -29,6 +35,35 @@ public:
 };
 
 using namespace deskflow::server;
+
+namespace {
+
+std::optional<Config> parse(const std::string &text)
+{
+  std::istringstream stream(text);
+  Config config(nullptr);
+  try {
+    stream >> config;
+  } catch (const ServerConfigReadException &) {
+    return std::nullopt;
+  }
+  return config;
+}
+
+} // namespace
+
+void ServerConfigTests::initTestCase()
+{
+  // the names of the computers are read from the settings, not from the server config
+  m_arch.init();
+  static QTemporaryDir dir;
+  QVERIFY(dir.isValid());
+  Settings::setSettingsFile(dir.filePath("Deskflow.conf"));
+  Settings::setStateFile(dir.filePath("Deskflow.state"));
+  for (const auto *name : {"server", "laptop", "unplaced"}) {
+    Settings::setValue(Settings::Computer::Name.arg(name), name);
+  }
+}
 
 void ServerConfigTests::equalityCheck()
 {
@@ -159,6 +194,90 @@ void ServerConfigTests::equalityCheck_diff_neighbours3()
   QVERIFY(b.addComputer("computerC"));
   QVERIFY(b.connect("computerA", Direction::Bottom, 0.0f, 0.5f, "computerC", 0.5f, 1.0f));
   QVERIFY(a != b);
+}
+
+void ServerConfigTests::equalityCheck_diff_position()
+{
+  Config a(nullptr);
+  Config b(nullptr);
+  QVERIFY(a.addComputer("computerA"));
+  QVERIFY(b.addComputer("computerA"));
+  QVERIFY(a.setPosition("computerA", {1, 2}));
+  QVERIFY(a != b);
+  QVERIFY(b.setPosition("computerA", {1, 3}));
+  QVERIFY(a != b);
+  QVERIFY(b.setPosition("computerA", {1, 2}));
+  QVERIFY(a == b);
+}
+
+void ServerConfigTests::layout_roundTrip()
+{
+  const auto config = parse(
+      "section: layout\n\tserver = 0,0\n\tlaptop = -1920, 120\nend\n"
+      "section: options\nend\n"
+  );
+  QVERIFY(config.has_value());
+  QVERIFY(config->hasPositions());
+  QCOMPARE(config->getPosition("server"), (MonitorLayout::Point{0, 0}));
+  QCOMPARE(config->getPosition("laptop"), (MonitorLayout::Point{-1920, 120}));
+  QVERIFY(!config->getPosition("unplaced").has_value());
+
+  std::ostringstream text;
+  text << *config;
+  const auto copy = parse(text.str());
+  QVERIFY(copy.has_value());
+
+  std::ostringstream copyText;
+  copyText << *copy;
+  QCOMPARE(copyText.str(), text.str());
+}
+
+void ServerConfigTests::layout_alias_resolves()
+{
+  Config config(nullptr);
+  QVERIFY(config.addComputer("server"));
+  QVERIFY(config.addAlias("server", "desk"));
+  QVERIFY(config.setPosition("desk", {5, 6}));
+  QCOMPARE(config.getPosition("server"), (MonitorLayout::Point{5, 6}));
+  QCOMPARE(config.getPosition("desk"), (MonitorLayout::Point{5, 6}));
+  QVERIFY(!config.setPosition("other", {5, 6}));
+}
+
+void ServerConfigTests::layout_invalid_data()
+{
+  QTest::addColumn<QString>("line");
+  QTest::newRow("unknown computer") << "other = 0,0";
+  QTest::newRow("no value") << "server";
+  QTest::newRow("one number") << "server = 5";
+  QTest::newRow("three numbers") << "server = 5,6,7";
+  QTest::newRow("not a number") << "server = 5,abc";
+  QTest::newRow("too big") << "server = 99999999999,0";
+}
+
+void ServerConfigTests::layout_invalid()
+{
+  QFETCH(QString, line);
+  const auto text = QStringLiteral("section: layout\n\t%1\nend\n").arg(line).toStdString();
+  QVERIFY(!parse(text).has_value());
+  QVERIFY(parse("section: layout\n\tserver = 5,6\nend\n").has_value());
+}
+
+void ServerConfigTests::links_roundTrip_hasNoLayout()
+{
+  const auto config = parse("section: links\n\tserver:\n\t\tright = laptop\nend\nsection: options\nend\n");
+  QVERIFY(config.has_value());
+  QVERIFY(!config->hasPositions());
+  QVERIFY(config->hasNeighbor("server", Direction::Right));
+
+  std::ostringstream text;
+  text << *config;
+  QVERIFY(text.str().find("section: layout") == std::string::npos);
+  const auto copy = parse(text.str());
+  QVERIFY(copy.has_value());
+
+  std::ostringstream copyText;
+  copyText << *copy;
+  QCOMPARE(copyText.str(), text.str());
 }
 
 QTEST_MAIN(ServerConfigTests)

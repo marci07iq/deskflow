@@ -16,10 +16,12 @@
 #include "net/SocketException.h"
 #include "server/Server.h"
 
+#include <algorithm>
 #include <assert.h>
 #include <cstdlib>
 #include <istream>
 #include <ostream>
+#include <sstream>
 
 using namespace deskflow::string;
 
@@ -193,6 +195,30 @@ bool Config::disconnect(const std::string &srcName, Direction srcSide, float pos
 void Config::setDeskflowAddress(const NetworkAddress &addr)
 {
   m_deskflowAddress = addr;
+}
+
+bool Config::setPosition(const std::string &name, MonitorLayout::Point position)
+{
+  const auto canonicalName = getCanonicalName(name);
+  if (canonicalName.empty()) {
+    return false;
+  }
+  m_positions.insert_or_assign(canonicalName, position);
+  return true;
+}
+
+bool Config::hasPositions() const
+{
+  return !m_positions.empty();
+}
+
+std::optional<MonitorLayout::Point> Config::getPosition(const std::string &name) const
+{
+  const auto index = m_positions.find(getCanonicalName(name));
+  if (index == m_positions.end()) {
+    return std::nullopt;
+  }
+  return index->second;
 }
 
 bool Config::addOption(const std::string &name, OptionID option, OptionValue value)
@@ -404,6 +430,10 @@ bool Config::operator==(const Config &x) const
     return false;
   }
 
+  if (m_positions != x.m_positions) {
+    return false;
+  }
+
   // compare global options
   if (m_globalOptions != x.m_globalOptions) {
     return false;
@@ -495,6 +525,7 @@ void Config::readSection(ConfigReadContext &s)
   static const char s_screens[] = "screens";
   static const char s_links[] = "links";
   static const char s_aliases[] = "aliases";
+  static const char s_layout[] = "layout";
 
   std::string line;
   if (!s.readLine(line)) {
@@ -527,6 +558,8 @@ void Config::readSection(ConfigReadContext &s)
     readSectionAliases(s);
   } else if (name == s_links) {
     readSectionLinks(s);
+  } else if (name == s_layout) {
+    readSectionLayout(s);
   } else {
     throw ServerConfigReadException(s, "unknown section name \"%{1}\"", name);
   }
@@ -711,6 +744,44 @@ void Config::readSectionLinks(ConfigReadContext &s)
     }
   }
   throw ServerConfigReadException(s, "unexpected end of links section");
+}
+
+void Config::readSectionLayout(ConfigReadContext &s)
+{
+  // far larger than any real arrangement, but small enough to never overflow
+  static const int64_t s_maxPosition = 1000000;
+
+  std::string line;
+  while (s.readLine(line)) {
+    // check for end of section
+    if (line == "end") {
+      return;
+    }
+
+    // parse argument:  `<name> = <x>,<y>'
+    std::string name;
+    std::string rest;
+    if (const auto equals = line.find('='); equals != std::string::npos) {
+      std::istringstream(line.substr(0, equals)) >> name;
+      rest = line.substr(equals + 1);
+    }
+
+    int64_t x = 0;
+    int64_t y = 0;
+    char comma = 0;
+    std::string extra;
+    std::istringstream values(rest);
+    if (name.empty() || !(values >> x >> comma >> y) || comma != ',' || (values >> extra)) {
+      throw ServerConfigReadException(s, "invalid position \"%{1}\", expected name = x,y", line);
+    }
+    if (std::max(std::abs(x), std::abs(y)) > s_maxPosition) {
+      throw ServerConfigReadException(s, "position \"%{1}\" is out of range", line);
+    }
+    if (!setPosition(name, {static_cast<int32_t>(x), static_cast<int32_t>(y)})) {
+      throw ServerConfigReadException(s, "unknown computer name \"%{1}\"", name);
+    }
+  }
+  throw ServerConfigReadException(s, "unexpected end of layout section");
 }
 
 void Config::readSectionAliases(ConfigReadContext &s)
@@ -1267,6 +1338,15 @@ std::ostream &operator<<(std::ostream &s, const Config &config)
     }
   }
   s << "end" << std::endl;
+
+  // layout section
+  if (config.hasPositions()) {
+    s << "section: layout" << std::endl;
+    for (const auto &[name, position] : config.m_positions) {
+      s << "\t" << name << " = " << position.x << "," << position.y << std::endl;
+    }
+    s << "end" << std::endl;
+  }
 
   // options section
   s << "section: options" << std::endl;

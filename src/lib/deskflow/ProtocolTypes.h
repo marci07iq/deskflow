@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 /**
  * @file ProtocolTypes.h
@@ -45,7 +46,7 @@ static const int16_t kProtocolMajorVersion = 1;
  * @note When incrementing the minor version, the Deskflow application version should also increment
  * @since Protocol version 1.0
  */
-static const int16_t kProtocolMinorVersion = 8;
+static const int16_t kProtocolMinorVersion = 9;
 
 /**
  * @brief Default TCP port for Deskflow connections
@@ -991,6 +992,41 @@ extern const char *const kMsgDClipboard;
  * @since Protocol version 1.0
  */
 extern const char *const kMsgDInfo;
+
+/**
+ * @brief Largest number of monitors accepted in a kMsgDMonitors message
+ *
+ * @since Protocol version 1.9
+ */
+static constexpr size_t kMaxMonitors = 64;
+
+/**
+ * @brief Client monitor arrangement
+ *
+ * **Message Code**: `"DMON"`
+ * **Direction**: Secondary → Primary
+ * **Format**: `"DMON%4I"`
+ * **Parameters**:
+ * - `$1`: List of 4-byte signed integers, four for each monitor: left edge, top edge, width and height
+ *
+ * Describes the monitors inside the area reported by kMsgDInfo, using the same
+ * coordinates. Sent immediately before every kMsgDInfo, which is what makes
+ * the server apply both.
+ *
+ * If the message is missing, empty or malformed then the server uses the area
+ * from kMsgDInfo as a single monitor.
+ *
+ * **Example**:
+ *
+ * One 1920x1080 monitor at (0,120)
+ * ```
+ * "DMON\x00\x00\x00\x04\x00\x00\x00\x00\x00\x00\x00\x78\x00\x00\x07\x80\x00\x00\x04\x38"
+ * ```
+ *
+ * @see kMsgDInfo, kMaxMonitors
+ * @since Protocol version 1.9
+ */
+extern const char *const kMsgDMonitors;
 
 /**
  * @brief Set client options
