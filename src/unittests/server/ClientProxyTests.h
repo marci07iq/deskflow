@@ -26,6 +26,7 @@ private Q_SLOTS:
   void monitors_received();
   void monitors_malformed_usesShape_data();
   void monitors_malformed_usesShape();
+  void handshake_splitAcrossReads_keepsOneAlarm();
 
 private:
   Log m_log;

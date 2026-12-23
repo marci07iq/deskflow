@@ -156,6 +156,9 @@ bool ClientProxy1_0::parseHandshakeMessage(const uint8_t *code)
     m_parser = &ClientProxy1_0::parseMessage;
     if (recvInfo()) {
       m_events->addEvent(Event(EventTypes::ClientProxyReady, getEventTarget()));
+      // an earlier message of the handshake (such as DMON) arriving on its own has
+      // already started the alarm; replace it, or it fires although the client answers
+      removeHeartbeatTimer();
       addHeartbeatTimer();
       return true;
     }

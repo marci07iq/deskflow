@@ -18,6 +18,7 @@
 
 #include <cstring>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -153,6 +154,75 @@ struct ProxyUnderTest
   }
 };
 
+//! A message's values: 4 byte values after a count, or 2 byte values without one
+QByteArray encode(const std::vector<int> &values, bool hasCount)
+{
+  QByteArray bytes;
+  const auto append = [&bytes](uint32_t value, int size) {
+    for (int shift = (size - 1) * 8; shift >= 0; shift -= 8) {
+      bytes.append(static_cast<char>(value >> shift));
+    }
+  };
+  if (hasCount) {
+    append(static_cast<uint32_t>(values.size()), 4);
+  }
+  for (const auto value : values) {
+    append(static_cast<uint32_t>(value), hasCount ? 4 : 2);
+  }
+  return bytes;
+}
+
+//! Tracks timers, and lets the test deliver incoming data like the real queue
+class TimerTrackingEvents : public MockEventQueue
+{
+public:
+  EventQueueTimer *newOneShotTimer(double, void *) override
+  {
+    return addTimer();
+  }
+
+  EventQueueTimer *newTimer(double, void *) override
+  {
+    return addTimer();
+  }
+
+  void deleteTimer(EventQueueTimer *timer) override
+  {
+    m_timers.erase(timer);
+  }
+
+  void addHandler(EventTypes type, void *, const EventHandler &handler) override
+  {
+    if (type == EventTypes::StreamInputReady) {
+      m_inputReady = handler;
+    }
+  }
+
+  //! Tell the proxy that data arrived
+  void inputReady() const
+  {
+    m_inputReady(Event());
+  }
+
+  size_t timerCount() const
+  {
+    return m_timers.size();
+  }
+
+private:
+  EventQueueTimer *addTimer()
+  {
+    // never dereferenced, only compared
+    auto *timer = reinterpret_cast<EventQueueTimer *>(++m_nextTimer);
+    m_timers.insert(timer);
+    return timer;
+  }
+
+  std::set<EventQueueTimer *> m_timers;
+  uintptr_t m_nextTimer = 0;
+  EventHandler m_inputReady;
+};
+
 //! Gives access to the message parser that runs during the handshake
 template <typename Proxy> class HandshakingProxy : public Proxy
 {
@@ -161,19 +231,7 @@ public:
 
   bool receive(CapturingStream *stream, const char *code, const std::vector<int> &values, bool hasCount)
   {
-    QByteArray bytes;
-    const auto append = [&bytes](uint32_t value, int size) {
-      for (int shift = (size - 1) * 8; shift >= 0; shift -= 8) {
-        bytes.append(static_cast<char>(value >> shift));
-      }
-    };
-    if (hasCount) {
-      append(static_cast<uint32_t>(values.size()), 4);
-    }
-    for (const auto value : values) {
-      append(static_cast<uint32_t>(value), hasCount ? 4 : 2);
-    }
-    stream->feed(bytes);
+    stream->feed(encode(values, hasCount));
     return this->parseHandshakeMessage(reinterpret_cast<const uint8_t *>(code));
   }
 
@@ -310,6 +368,23 @@ void ClientProxyTests::monitors_malformed_usesShape()
   QVERIFY(test.proxy.receive(test.stream, "DMON", {values.begin(), values.end()}, true));
   QVERIFY(test.proxy.receiveShape(test.stream, 0, 0, 800, 600));
   QCOMPARE(test.proxy.getMonitors(), (deskflow::MonitorList{{0, 0, 800, 600}}));
+}
+
+void ClientProxyTests::handshake_splitAcrossReads_keepsOneAlarm()
+{
+  TimerTrackingEvents events;
+  auto *stream = new CapturingStream;
+  ClientProxy1_9 proxy("client", stream, reinterpret_cast<Server *>(0x1), &events);
+
+  // the monitors and the info arrive separately; the first read already starts the alarm
+  stream->feed("DMON" + encode({0, 0, 1920, 1080}, true));
+  events.inputReady();
+  stream->feed("DINF" + encode({0, 0, 1920, 1080, 0, 0, 0}, false));
+  events.inputReady();
+
+  // one timer sends keep alives, one declares the client dead; any other would fire
+  // although the client answers
+  QCOMPARE(events.timerCount(), 2);
 }
 
 QTEST_MAIN(ClientProxyTests)
