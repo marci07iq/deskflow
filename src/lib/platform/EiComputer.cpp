@@ -787,8 +787,11 @@ void EiComputer::onKeyEvent(ei_event *event)
       keycode, keyid, mask
   );
 
-  if (m_isPrimary && onHotkey(keyid, pressed, mask)) {
-    return;
+  if (m_isPrimary) {
+    releaseCapturedInput();
+    if (onHotkey(keyid, pressed, mask)) {
+      return;
+    }
   }
 
   if (keyid != kKeyNone) {
@@ -812,6 +815,7 @@ void EiComputer::onButtonEvent(ei_event *event)
   }
 
   m_buttons.set(buttonID, pressed);
+  releaseCapturedInput();
 
   auto eventType = pressed ? EventTypes::PrimaryComputerButtonDown : EventTypes::PrimaryComputerButtonUp;
 
@@ -902,6 +906,14 @@ void EiComputer::onPointerScrollDiscreteEvent(ei_event *event)
     sendEvent(EventTypes::PrimaryComputerWheel, WheelInfo::alloc(-cx, -cy));
 }
 
+void EiComputer::releaseCapturedInput()
+{
+  // captured input only means something is wrong while the cursor is here
+  if (m_isPrimary && m_isOnComputer && m_portalInputCapture) {
+    m_portalInputCapture->releaseCapturedInput();
+  }
+}
+
 void EiComputer::onMotionEvent(ei_event *event)
 {
   assert(m_isPrimary);
@@ -916,9 +928,7 @@ void EiComputer::onMotionEvent(ei_event *event)
   if (m_isOnComputer) {
     LOG_DEBUG("event: motion on primary x=%i y=%i", m_cursorX, m_cursorY);
     sendEvent(EventTypes::PrimaryComputerMotionOnPrimary, MotionInfo::alloc(m_cursorX, m_cursorY));
-    if (m_portalInputCapture->isActive()) {
-      m_portalInputCapture->release();
-    }
+    releaseCapturedInput();
   } else {
     m_bufferDX += dx;
     m_bufferDY += dy;
@@ -1051,6 +1061,9 @@ void EiComputer::handleSystemEvent(const Event &)
       break;
     case EI_EVENT_DEVICE_START_EMULATING:
       LOG_DEBUG("device %s started emulating", ei_device_get_name(device));
+      if (m_isPrimary && m_portalInputCapture) {
+        m_portalInputCapture->handleCaptureStarted();
+      }
       break;
     case EI_EVENT_DEVICE_STOP_EMULATING:
       LOG_DEBUG("device %s stopped emulating", ei_device_get_name(device));

@@ -514,9 +514,57 @@ void PortalInputCapture::release(double x, double y)
   handleReleased();
 }
 
+void PortalInputCapture::releaseCapturedInput()
+{
+  if (m_isActive) {
+    release();
+    return;
+  }
+
+  using enum deskflow::CapturedInputGuard::Action;
+  switch (m_inputGuard.strayInput(deskflow::CapturedInputGuard::Clock::now())) {
+  case Release:
+    LOG_WARN("input is captured although no capture is active, releasing it");
+    release();
+    break;
+  case Restart:
+    LOG_WARN("input is still captured, restarting the input capture session");
+    g_idle_add(
+        [](gpointer data) -> gboolean {
+          static_cast<PortalInputCapture *>(data)->restartSession();
+          return false;
+        },
+        this
+    );
+    break;
+  case None:
+    break;
+  }
+}
+
+void PortalInputCapture::handleCaptureStarted()
+{
+  m_inputGuard.captureStarted(deskflow::CapturedInputGuard::Clock::now());
+}
+
+void PortalInputCapture::restartSession()
+{
+  // disabling ends any capture. this is done even if the session is believed to
+  // be disabled already, as that belief is what may be wrong
+  LOG_DEBUG("disabling the portal input capture session");
+  xdp_input_capture_session_disable(m_session);
+  m_enabled = false;
+  handleReleased();
+
+  // setting the barriers again enables the session
+  m_areBarriersStale = true;
+  updateBarriers();
+}
+
 void PortalInputCapture::handleReleased()
 {
   m_isActive = false;
+  m_inputGuard.released(deskflow::CapturedInputGuard::Clock::now());
   if (m_isUpdatePending) {
     scheduleUpdate();
   }
@@ -553,6 +601,7 @@ void PortalInputCapture::handleActivated(
 {
   LOG_DEBUG("portal cb activated, id=%d", activationId);
   m_activationId = activationId;
+  handleCaptureStarted();
 
   if (options) {
     gdouble x;
@@ -645,6 +694,7 @@ void PortalInputCapture::handleZonesChanged(XdpInputCaptureSession *session, con
   // the portal has dropped the old barriers, along with any capture
   m_areBarriersStale = true;
   m_isActive = false;
+  m_inputGuard.released(deskflow::CapturedInputGuard::Clock::now());
   updateBarriers();
 }
 

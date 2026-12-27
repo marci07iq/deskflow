@@ -826,6 +826,15 @@ bool Server::isSwitchOkay(
     return false;
   }
 
+  // a fullscreen game can lose its hold of the cursor while switching modes;
+  // don't let every push against the edge send the cursor straight back
+  if (m_active == m_primaryClient &&
+      m_bounceGuard.blocks(getName(newComputer), deskflow::server::BounceGuard::Clock::now())) {
+    LOG_DEBUG("not switching back to \"%s\" right after returning from it", getName(newComputer).c_str());
+    stopSwitch();
+    return false;
+  }
+
   // should we switch or not?
   bool preventSwitch = false;
   bool allowSwitch = false;
@@ -1835,6 +1844,9 @@ void Server::onMouseMoveSecondaryInLayout(int32_t dx, int32_t dy)
 
     const auto exit = move.crossing->exit;
     if (isSwitchOkay(newComputer, move.crossing->direction, entry.x, entry.y, exit.x, exit.y)) {
+      if (newComputer == m_primaryClient) {
+        m_bounceGuard.returned(name, deskflow::server::BounceGuard::Clock::now());
+      }
       switchComputer(newComputer, entry.x, entry.y, false);
       return;
     }
@@ -2004,6 +2016,10 @@ void Server::onMouseMoveSecondary(int32_t dx, int32_t dy)
   if (jump) {
     int32_t newX = m_x;
     int32_t newY = m_y;
+
+    if (newComputer == m_primaryClient) {
+      m_bounceGuard.returned(getName(m_active), deskflow::server::BounceGuard::Clock::now());
+    }
 
     // switch computers
     switchComputer(newComputer, newX, newY, false);

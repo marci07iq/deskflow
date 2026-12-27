@@ -15,6 +15,7 @@
 #include "deskflow/ClipboardTypes.h"
 #include "deskflow/KeyTypes.h"
 #include "deskflow/MouseTypes.h"
+#include "server/BounceGuard.h"
 #include "server/Config.h"
 #include "server/MonitorLayout.h"
 
@@ -398,6 +399,9 @@ private:
 
   // monitors of all connected computers that have a position in m_config
   deskflow::server::MonitorLayout m_layout;
+
+  // keeps the cursor from bouncing back to the computer it just came from
+  deskflow::server::BounceGuard m_bounceGuard;
 
   // input filter (from m_config);
   InputFilter *m_inputFilter = nullptr;

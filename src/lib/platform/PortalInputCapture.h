@@ -9,6 +9,7 @@
 #pragma once
 
 #include "mt/Thread.h"
+#include "platform/CapturedInputGuard.h"
 #include "platform/EiComputer.h"
 
 #include <QByteArray>
@@ -39,6 +40,17 @@ public:
   void disable();
   void release();
   void release(double x, double y);
+
+  //! Handle input that arrived through the capture while this computer has the cursor
+  /*!
+  The input means the compositor still holds the pointer. If no capture is known
+  to be active, it is released anyway, and the session is restarted if input keeps
+  arriving.
+  */
+  void releaseCapturedInput();
+
+  //! The compositor started sending input, which happens when a capture starts
+  void handleCaptureStarted();
 
   //! Set the edges that lead to another computer
   /*!
@@ -116,6 +128,7 @@ private:
   void scheduleUpdate();
   void updateBarriers();
   void handleReleased();
+  void restartSession();
   void clearBarriers();
   void addBarrier(guint id, const MonitorEdge &edge);
 
@@ -139,6 +152,7 @@ private:
   bool m_enabled = false;
   std::atomic<bool> m_isActive = false;
   std::atomic<std::uint32_t> m_activationId = 0;
+  deskflow::CapturedInputGuard m_inputGuard;
 
   // only used on the glib thread
   std::vector<XdpInputCapturePointerBarrier *> m_barriers;

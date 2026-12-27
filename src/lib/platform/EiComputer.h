@@ -146,6 +146,7 @@ private:
   void onPointerScrollEvent(ei_event *event);
   void onPointerScrollDiscreteEvent(ei_event *event);
   void onMotionEvent(ei_event *event);
+  void releaseCapturedInput();
   void onAbsMotionEvent(const ei_event *) const;
   bool onHotkey(KeyID key, bool isPressed, KeyModifierMask mask);
   void eiLogEvent(ei_log_priority priority, const char *message) const;

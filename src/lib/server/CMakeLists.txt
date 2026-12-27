@@ -6,6 +6,8 @@
 add_library(server STATIC
   BaseClientProxy.cpp
   BaseClientProxy.h
+  BounceGuard.cpp
+  BounceGuard.h
   ClientListener.cpp
   ClientListener.h
   ClientProxy.cpp

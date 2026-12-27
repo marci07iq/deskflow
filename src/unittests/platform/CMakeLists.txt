@@ -44,6 +44,14 @@ elseif(UNIX)
 
     if(LIBPORTAL_FOUND)
       create_test(
+        NAME CapturedInputGuardTests
+        DEPENDS platform
+        LIBS base arch
+        SOURCE CapturedInputGuardTests.cpp
+        WORKING_DIRECTORY "${CMAKE_BINARY_DIR}/src/lib/platform"
+      )
+
+      create_test(
         NAME PointerBarriersTests
         DEPENDS platform
         LIBS base arch
